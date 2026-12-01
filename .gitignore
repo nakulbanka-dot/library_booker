@@ -1,0 +1,13 @@
+# Network recordings from Chrome DevTools. They can contain cookies, so never commit them.
+*.har
+
+# Local secrets, if any tool ever creates one.
+.env
+.env.*
+
+# Built extension zips. We rebuild these; they don't belong in git.
+dist/
+
+# Clutter that Mac and Windows create on their own.
+.DS_Store
+Thumbs.db
