@@ -30,7 +30,7 @@ function fakeFetch(url, req) {
   const u = new URL(url);
   if (u.host === 'berkeley.libcal.com' && u.pathname === '/spaces/auth') {
     if (!scenario.loggedIn) return response(302, '', { Location: 'https://libauth.com/linker?app=x' });
-    return response(200, '<script>var springyPage = { sessionId: 105121639, returnUrl: "/reserve/moffitt-pcs" };</script>', { 'Set-Cookie': ['lc_session=rotated; path=/; secure'] });
+    return response(200, '<script>var springyPage = { sessionId: 987654321, returnUrl: "/reserve/moffitt-pcs" };</script>', { 'Set-Cookie': ['lc_session=rotated; path=/; secure'] });
   }
   if (u.host === 'libauth.com') return u.pathname === '/linker' ? response(307, '', { Location: '/login/saml' }) : response(303, '', { Location: 'https://shib.berkeley.edu/idp/profile/SAML2/Redirect/SSO' });
   if (u.pathname === '/spaces/availability/grid') {
@@ -145,7 +145,7 @@ check('booked backup room', res.status === 'booked' && res.room === 'Room 416', 
 const times = requests.find(q => /space\/times/.test(q.url));
 check('asked for 2 hours using the option checksum', times && times.payload['bookings[0][end]'] === '2026-12-08 16:00' && times.payload['bookings[0][checksum]'] === 'o2', times && times.payload);
 const co = requests.find(q => /checkout/.test(q.url));
-check('checkout sent session number as multipart', co && /name="session"\r\n\r\n105121639/.test(co.payload));
+check('checkout sent session number as multipart', co && /name="session"\r\n\r\n987654321/.test(co.payload));
 check('calendar event 2pm-4pm PT with 20-min reminder', events.length === 1 && events[0].s.toISOString() === '2026-12-08T22:00:00.000Z' && events[0].e.toISOString() === '2026-12-09T00:00:00.000Z' && events[0].reminder === 20, events[0] && [events[0].s, events[0].e]);
 check('hours counted toward daily limit', JSON.parse(store.BOOKED_HOURS)['2026-12-08'] === 2);
 G.runRelease_({ bookingId: 'b1', date: '2026-12-08', releaseAt: Date.now() });
