@@ -10,6 +10,8 @@
     .booking { border-left: 4px solid var(--accent); }
     .booking.off { border-left-color: var(--border); opacity: .8; }
     #saveBar { position: sticky; bottom: 0; background: var(--bg); padding: 10px 0; border-top: 1px solid var(--border); }
+    .chip { display: inline-block; border: 1px solid var(--border); border-radius: 12px; padding: 1px 4px 1px 10px; margin: 2px; }
+    table td { padding: 2px 4px 2px 0; }
   </style>
 </head>
 <body>
@@ -35,9 +37,15 @@
   <!-- # Section 2: what to book -->
   <div class="panel">
     <h2>2. What to book</h2>
-    <p class="muted">Add one booking per pattern, for example "weekdays 2 to 4 PM at Moffitt". Rooms are tried in your order; the first free one wins.</p>
+    <p class="muted">Add one booking per pattern, for example "weekdays 2 to 4 PM at Moffitt". Pages are tried in order (the 5th floor opens days ahead; the 4th floor opens at midnight the same day). Within a page, rooms are tried in your order.</p>
     <div id="bookings"></div>
     <button id="addBooking">+ Add a booking</button>
+    <details style="margin-top:12px">
+      <summary>Join a friend's group</summary>
+      <p class="muted">Paste the group code your friend copied from their settings page.</p>
+      <div class="row"><input id="joinCode" type="text" class="grow" placeholder="LBGROUP:..."><button id="joinBtn">Join</button></div>
+      <p id="joinStatus" class="muted"></p>
+    </details>
   </div>
 
   <!-- # Section 3: practice mode and email -->

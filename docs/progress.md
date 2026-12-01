@@ -64,3 +64,19 @@ One entry per step from `docs/plan.md`. Each says what was built and how to chec
 - `shared.js`, `styles.css`, `icons/`: shared helpers, look, and icons.
 
 **`SETUP.md`**: click-by-click setup for a new user, including how to update.
+
+## Version 0.2.0: all Moffitt rooms, friend groups, specific dates
+
+**Verified against the live site** (see `docs/libcal-requests.md`): the grid request, the "no className = free" rule, the room list on every Moffitt page, and each page's release rule. `getGrid_` and "Load rooms" are no longer guesses.
+
+**Engine (`apps-script/Code.gs` 0.2.0):**
+- A booking has a list of **pages**, tried in order, each with its own rooms and release rule. The default is all 13 Moffitt 4-person rooms: 5th floor first (opens 8 days ahead), then the 4th floor (opens at midnight the same day). The 8-person Van Houten rooms are left out.
+- **Specific dates** (for example dead week, Dec 7 to 11) as well as weekly days.
+- **Group bookings:** up to 8 friends take back-to-back turns (for example 4 people x 2 hours = 6 AM to 2 PM). Each friend's own script books only their own turn, from their own account. All scripts aim for the same room. At release they all see the same grid and pick the first room with the whole window free. For dates that are already open, they read a friend's calendar invite to join that friend's room.
+- **Calendar:** every booking goes on your Google Calendar with a 20-minute reminder. In a group, the event invites the others, and its notes list everyone's turn and the key-pickup rules.
+- **Already-open dates** get one quiet attempt per day (2 tries) right after saving and each evening, so a cancellation can still be caught. Misses on a page that has a later fallback page are quiet too, so the only emails are bookings, final misses, and login problems.
+- An **"already booked" list** stops every later page and retry once a date is booked.
+
+**Extension (0.2.0):** settings page with the Moffitt preset, per-page room order and release rule, "Add page" (loads rooms from any LibCal page and skips 8-person rooms), weekly days or specific dates (with a date-range button), group setup with a live schedule, and **"Copy group code" / "Join a friend's group"** so friends don't have to type anything in.
+
+**Tests:** `tests/engine.test.js` has 48 practice tests (all pass), plus the settings page was exercised in Chromium.

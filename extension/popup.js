@@ -5,10 +5,10 @@ const box = document.getElementById('content');
 // # Draw the status the script sent back
 function show(s, lastSync, note) {
   const login = s.loggedIn === true ? '<span class="good">Working</span>'
-    : s.loggedIn === false ? '<span class="bad">Expired' + (s.expiredSince ? ' since ' + esc(s.expiredSince) : '') + '. Log into berkeley.libcal.com in Chrome.</span>'
+    : s.loggedIn === false ? '<span class="bad">Expired' + (s.expiredSince ? ' since ' + esc(s.expiredSince) : '') + '. Log into berkeley.libcal.com in your browser.</span>'
     : '<span class="warn">Not checked yet</span>';
   const mode = s.dryRun ? '<span class="warn">Practice (dry run)</span>' : '<span class="good">Live</span>';
-  const up = (s.upcoming || []).slice(0, 4).map(u => '<li>' + esc(u.booking) + ' for ' + esc(u.date) + '<br><span class="muted">opens ' + esc(u.releaseAt) + '</span></li>').join('');
+  const up = (s.upcoming || []).slice(0, 4).map(u => '<li>' + esc(u.booking) + ' for ' + esc(u.date) + '<br><span class="muted">' + esc(u.page) + ' opens ' + esc(u.releaseAt) + '</span></li>').join('');
   const res = (s.results || []).slice(0, 4).map(r => '<li><b>' + esc(r.status) + '</b> ' + esc(r.booking) + ' ' + esc(r.date) + '<br><span class="muted">' + esc(r.detail) + '</span></li>').join('');
   box.innerHTML =
     (note ? '<p class="bad">' + esc(note) + '</p>' : '') +

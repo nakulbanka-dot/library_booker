@@ -64,6 +64,29 @@ Every LibCal request also sent `X-Requested-With: XMLHttpRequest` and was made f
 
 | What | How we'll find out |
 | --- | --- |
-| The free-slots (grid) request | One short recording of just loading the room page (Step 3) |
-| When new slots open (release time) | Once the script can read the grid (Step 3), it checks once an hour for a day and logs exactly when new slots appear |
-| Which cookie means "logged in" | Step 2: compare cookies in Chrome's Application tab |
+| Exact time of day the 7-day pages release | A watcher polled every 5 minutes on 2026-12-01; see "Release times" below |
+| Which cookie means "logged in" | Not needed: the extension sends all LibCal and libauth cookies and the script tests them |
+
+## Verified on 2026-12-01 (read directly from berkeley.libcal.com)
+
+### The free-slots (grid) request
+
+`POST https://berkeley.libcal.com/spaces/availability/grid`, form fields `lid`, `gid`, `eid=-1`, `seat=0`, `seatId=0`, `zone=0`, `start` and `end` (dates `YYYY-MM-DD`; end is exclusive), `pageIndex=0`, `pageSize=18`. No login needed.
+Reply: `{"slots": [{"start": "2026-12-09 14:00:00", "end": "...", "itemId": 62886, "checksum": "...", "className": "s-lc-eq-checkout"}], "bookings": [], "isPreCreatedBooking": false, "windowEnd": false}`.
+A slot with **no `className` is free** (that's the rule LibCal's own page uses). `windowEnd: true` means the dates asked for are past the bookable window.
+
+### Every Moffitt study room (location `lid` 8868)
+
+| Page | Group `gid` | Rooms (`eid`) | Capacity | When it opens (page text) |
+| --- | --- | --- | --- | --- |
+| `/reserve/moffitt-5` | 16366 | Hemlock 62886, Ironwood 62887, Juniper 62888, Laurel 62889, Mesquite 62890, Palm 62891, Redwood 62892, Tamarack 62893 | 4 | "7 days in advance" |
+| `/reserve/moffitt-4` | 16363 | Egret 62878, Goldeneye 62879, Quail 62880, Tern 62881, Warbler 62882 | 4 | "today only (availability opens at midnight)" |
+| `/reserve/moffitt-pcs` | 16365 | Room 415 62884, Room 417 62885 | 8 | "7 days in advance" |
+
+The room list is in each page's HTML as `resources.push({ eid, gid, lid, title, capacity, ... })`; `/spaces?lid=8868` lists all three groups at once.
+
+### Release times
+
+- At 3:28 PM on Tue Dec 1, the 5th floor and Van Houten grids showed slots **through Wed Dec 9** (8 days ahead) and `windowEnd: true` for Dec 10. So "7 days in advance" behaves like 8 calendar days, released once a day at a time not yet pinned down. Settings default to **8 days ahead at 12:00 AM** until the watcher confirms it.
+- The 4th floor 4-person rooms open **at midnight on the same day**.
+- Dead week (RRR week) is Dec 7 to 11, 2026 ([registrar calendar](https://registrar.berkeley.edu/wp-content/uploads/UCB_AcademicCalendar_2026-27_a11y.pdf)). Van Houten was 100% booked Dec 6 to 9; the 5th floor still had many free hours (52 on Dec 7, 117 on Dec 8, 143 on Dec 9).

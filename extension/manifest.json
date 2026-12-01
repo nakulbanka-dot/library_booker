@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Library Booker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Books UC Berkeley library study rooms for you through your own Google Apps Script. Keeps your LibCal login synced.",
   "permissions": ["cookies", "storage", "alarms"],
   "host_permissions": [

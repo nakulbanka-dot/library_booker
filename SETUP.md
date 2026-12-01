@@ -42,13 +42,14 @@ There are two parts, and each person sets up their own copy:
 ## Part C: Log in and choose what to book
 
 1. Go to **https://berkeley.libcal.com** and log in with CalNet and Duo (for example, start a booking so it asks you to log in, then stop before submitting).
-2. Click the Library Booker icon. **LibCal login** should say **Working**. If it says "Not checked yet", click **Sync login now**.
+2. Click the Library Booker icon. **LibCal login** should say **Working**. If it says "Not checked yet", click **Sync login now**. (Any Chromium browser works, for example Chrome or Dia.)
 3. Open **Settings** and set up your bookings:
-   - **Library booking page:** the LibCal page for your rooms (Moffitt 4th floor is filled in as an example). Click **Load rooms** to pick rooms from a list. If that doesn't work, use "Add a room by number".
-   - **Rooms:** in order of preference. The first free one is booked.
-   - **Days, start time, length:** for example Mon to Fri, 2:00 PM, 2 hours.
-   - **When do rooms open:** leave 7 days ahead at 12:00 AM until the release finder tells you the real answer (Part D, step 5).
+   - **Where to book:** every Moffitt 4-person room is filled in already (5th floor first, then the 4th floor). Reorder or remove rooms with the arrows and the x.
+   - **When:** every week on some days, or **specific dates** (use "Add range" for Dec 7 to Dec 11).
+   - **Start time and length:** for example 2:00 PM, 2 hours.
    - Leave **Practice mode** ticked for now.
+
+   **Booking with friends (for example 8 hours, 4 people x 2 hours):** tick **Group booking**, type everyone's name and Berkeley email in turn order, choose yourself under **I am**, and set when the group starts. Click **Copy group code for friends** and send it to them. Each friend sets up their own script and extension (Parts A and B), then opens Settings > **Join a friend's group**, pastes the code, chooses themselves, and clicks Save. Each person books only their own turn from their own account. Everyone's calendar gets an invite for each turn. Each person picks up the key for their own turn with their own Cal 1 Card.
 4. Click **Save**. It shows the next scheduled run.
 
 ## Part D: Test it (in the script editor)
