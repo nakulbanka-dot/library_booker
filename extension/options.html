@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Library Booker settings</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    body { max-width: 760px; margin: 0 auto; padding: 16px; }
+    .booking { border-left: 4px solid var(--accent); }
+    .booking.off { border-left-color: var(--border); opacity: .8; }
+    #saveBar { position: sticky; bottom: 0; background: var(--bg); padding: 10px 0; border-top: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+  <h1>Library Booker settings</h1>
+  <p class="muted">Changes are saved on this computer and sent to your Apps Script when you click Save.</p>
+
+  <!-- # Section 1: connect to your Apps Script -->
+  <div class="panel">
+    <h2>1. Connect to your Apps Script</h2>
+    <label for="scriptUrl">Web app URL (from Apps Script: Deploy &gt; Manage deployments, ends in /exec)</label>
+    <div class="row">
+      <input id="scriptUrl" type="url" class="grow" placeholder="https://script.google.com/macros/s/.../exec">
+      <button id="testBtn">Save and test</button>
+    </div>
+    <p id="connStatus" class="muted"></p>
+    <details>
+      <summary>Passphrase (advanced)</summary>
+      <p class="muted">The extension made this random passphrase when it was installed. Your script remembers the first passphrase it hears from, so only this extension can talk to it. You never need to type it anywhere.</p>
+      <code id="passphrase"></code>
+    </details>
+  </div>
+
+  <!-- # Section 2: what to book -->
+  <div class="panel">
+    <h2>2. What to book</h2>
+    <p class="muted">Add one booking per pattern, for example "weekdays 2 to 4 PM at Moffitt". Rooms are tried in your order; the first free one wins.</p>
+    <div id="bookings"></div>
+    <button id="addBooking">+ Add a booking</button>
+  </div>
+
+  <!-- # Section 3: practice mode and email -->
+  <div class="panel">
+    <h2>3. Mode and email</h2>
+    <label class="inline"><input id="dryRun" type="checkbox"> Practice mode (dry run): do everything except actually book</label>
+    <p class="muted">Leave this on until a few practice nights look right in your email.</p>
+    <label for="notifyEmail">Send result emails to (optional, defaults to your Google account)</label>
+    <input id="notifyEmail" type="email" placeholder="you@berkeley.edu">
+  </div>
+
+  <div id="saveBar" class="row">
+    <button id="saveBtn" class="primary">Save</button>
+    <span id="saveStatus" class="muted"></span>
+  </div>
+
+  <script src="shared.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

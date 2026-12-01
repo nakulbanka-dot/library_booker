@@ -6,14 +6,29 @@ One entry per step from `docs/plan.md`. Each says what was built and how to chec
 | --- | --- | --- |
 | Kickoff | Rules file (CLAUDE.md), README, .gitignore | Done |
 | 1 | Record a real booking, map LibCal's requests | Done (grid request still to capture) |
-| 2 | Apps Script setup, "am I logged in?" | Not started |
-| 3 | Find free rooms (read only) | Not started |
-| 4 | Book a room (dry run, then real) | Not started |
-| 5 | Run at the exact release time | Not started |
-| 6 | Confirm, Calendar event, result email | Not started |
-| 7 | Watch for an expired login | Not started |
-| 8 | Chrome extension | Not started |
-| 9 | Package for other laptops | Not started |
+| 2 | Apps Script setup, "am I logged in?" | Built, waiting for your test (`testLogin`) |
+| 3 | Find free rooms (read only) | Built as a best guess; needs the grid recording to confirm |
+| 4 | Book a room (dry run, then real) | Built; tested against fake LibCal replies |
+| 5 | Run at the exact release time | Built; tested locally |
+| 6 | Calendar event, result email | Built (no confirmation click needed) |
+| 7 | Watch for an expired login | Built; tested locally |
+| 8 | Chrome extension | Built; loads in Chrome with no errors |
+| 9 | Package for other laptops | `SETUP.md` and zip done; Chrome Web Store docs later |
+
+## How it was tested so far
+
+- `tests/engine.test.js`: 38 practice tests for the script. They fake Google and LibCal, using the replies from the real recording, and check the time-zone math, login check, expiry emails, dry run, backup rooms, 2-hour bookings, Calendar events, daily limit, and the 10-try cap. Run with `node tests/engine.test.js`.
+- The extension was loaded into Chromium: it installs, makes its passphrase, opens the settings page, edits and saves bookings, and the popup shows "Not set up yet" with no errors.
+- **Not yet tested for real:** anything that talks to LibCal or Google. That's what Part D of `SETUP.md` does.
+
+## Not yet confirmed (marked "NOT YET CHECKED" in the code)
+
+| What | Where | How we'll confirm |
+| --- | --- | --- |
+| The free-slots (grid) request | `getGrid_` in `Code.gs` | Run `testFindSlots`. If it errors, make the short recording (load the room page, no login) |
+| Reading the room list from a LibCal page | `loadRooms` in `extension/options.js` | Click "Load rooms". If it finds nothing, add rooms by number |
+| Whether the copied cookies keep you logged in from Google's servers | `isLoggedIn_` in `Code.gs` | Run `testLogin` after logging into LibCal in Chrome |
+| When rooms are released | Settings | Run `startReleaseFinder` (25 hourly checks, then an email) |
 
 ## Kickoff
 
@@ -26,3 +41,26 @@ One entry per step from `docs/plan.md`. Each says what was built and how to chec
 - `docs/libcal-requests.md`: the 5 requests LibCal uses to book a room, the room IDs for Moffitt Room 415, and the Moffitt rules.
 - Findings: no CAPTCHA; the booking form has no fields to fill in; the confirmation email needs **no link click**; a simple "am I logged in?" check exists (`/spaces/auth` redirects to `libauth.com` when logged out).
 - Lesson: Chrome's "sanitized" HAR export removes cookies but **not form fields**, so a recording that includes the CalNet login also contains your password. Always log in first, then start recording.
+
+## Steps 2 to 9: the script and the extension
+
+**`apps-script/Code.gs`** (version 0.1.0). Sections, top to bottom:
+- *Functions you run by hand:* `setup`, `testLogin`, `testFindSlots`, `testDryRunNow`, `testScheduledDryRun`, `testCalendarAndEmail`, `startReleaseFinder`, `showStatus`.
+- *Settings:* saved from the extension; checked before saving so a typo can't break the nightly run.
+- *Login cookies:* kept only for `berkeley.libcal.com` and `libauth.com`, never logged. New cookies LibCal sends back are saved.
+- *Talking to LibCal:* follows redirects itself and stops before CalNet. That's how it knows the login expired.
+- *Nightly schedule:* about 6 PM a planner sets a one-time alarm 4 minutes before each release in the next ~26 hours. About 8 PM a login check runs.
+- *Release time:* check login, check daily limit, measure LibCal's clock, wait for the exact second, then at most 10 tries about 300 ms apart. Taken rooms are skipped and your backup rooms are tried. In practice mode it stops before adding anything to LibCal's cart, so it never holds a slot someone else could book.
+- *After booking:* Calendar event with a 20-minute reminder, hours counted toward the daily limit, result email.
+- *Expired login:* one email, one reminder after 4 hours, nothing more until fixed.
+- *Release-time finder:* hourly checks for 25 hours, then an email summary.
+- *Web address for the extension:* every message needs the passphrase. The first one ever "claims" the script, and only a scrambled copy (hash) is stored.
+
+**`extension/`** (version 0.1.0):
+- `manifest.json`: permissions are cookies (to copy the LibCal login), storage (your settings), alarms (a 6-hourly safety sync), and access to LibCal, libauth, and Apps Script only.
+- `service-worker.js`: when a LibCal or libauth cookie changes, waits 5 seconds, then sends the login to your script (only if it changed, and never an empty one).
+- `options.html` / `options.js`: settings page (script URL, bookings, rooms in order, days, time, length, release rule, practice mode).
+- `popup.html` / `popup.js`: login status, mode, upcoming runs, recent results, "Sync login now".
+- `shared.js`, `styles.css`, `icons/`: shared helpers, look, and icons.
+
+**`SETUP.md`**: click-by-click setup for a new user, including how to update.
