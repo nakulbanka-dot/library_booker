@@ -24,6 +24,7 @@ Full plan: `docs/plan.md`. Read it before starting work.
 ## Safety rules
 - Never ask the user to paste cookies, passwords, or tokens into chat. Secrets live only in Apps Script's Script Properties or in extension storage.
 - Never log or commit secret values. Never commit HAR files.
+- DevTools recordings: the user must log in FIRST, then start recording. Chrome's "sanitized" HAR keeps form fields, so a recording of the CalNet login contains the password. Check every HAR for login form fields before using it, and delete it from the session when done.
 - Never automate Duo, CalNet login, or CAPTCHAs. Logging in stays a human step.
 - Dry run stays ON until the user says "go live".
 - Retries at release: at most 10 tries in about 5 seconds. No constant polling. Session checks at most twice a day.
