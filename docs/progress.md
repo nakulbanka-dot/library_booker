@@ -80,3 +80,11 @@ One entry per step from `docs/plan.md`. Each says what was built and how to chec
 **Extension (0.2.0):** settings page with the Moffitt preset, per-page room order and release rule, "Add page" (loads rooms from any LibCal page and skips 8-person rooms), weekly days or specific dates (with a date-range button), group setup with a live schedule, and **"Copy group code" / "Join a friend's group"** so friends don't have to type anything in.
 
 **Tests:** `tests/engine.test.js` has 48 practice tests (all pass), plus the settings page was exercised in Chromium.
+
+## Version 0.2.1: first real overnight run (Dec 2, 12:00 AM)
+
+- The old 0.1.0 script (not yet updated) ran its first release job for Room 415, Dec 9, 3 PM. All 10 tries got **HTTP 400** from the grid request, so it emailed "Missed". Practice mode was on, and Room 415 was already fully booked that day, so nothing was lost.
+- The same request works from outside Google. LibCal only replies 400 when the dates or other fields are missing or unreadable, so something about how the old script sent the form differs.
+- Fixes: the grid request now sends every field as plain text (like LibCal's page), and a failed grid request now puts LibCal's own reason in the email.
+- Release time confirmed: the 5th floor and Van Houten open 8 days ahead at midnight. Van Houten's Dec 10 was fully taken within one minute.
+- To test: paste Code.gs 0.2.1, then run `testFindSlots`. It must list slots. If it shows "Grid request failed", the email now says why.

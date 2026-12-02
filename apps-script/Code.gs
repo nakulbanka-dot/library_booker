@@ -7,7 +7,7 @@
 // # ============================================================================
 
 // # Version number: shown in the extension and in emails. Bump it on every change.
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 
 // # Fixed facts about Berkeley's LibCal site
 const LIBCAL = 'https://berkeley.libcal.com';
@@ -402,10 +402,16 @@ function isLoggedIn_(jar, pagePath) {
 function getGrid_(src, fromYmd, toYmd, jar) {
   const res = http_(LIBCAL + '/spaces/availability/grid', {
     method: 'post', headers: ajaxHeaders_(src),
-    payload: { lid: src.lid, gid: src.gid, eid: -1, seat: 0, seatId: 0, zone: 0,
-               start: fromYmd, end: toYmd, pageIndex: 0, pageSize: 18 }
+    // # Every value is sent as plain text, exactly like LibCal's own page sends them
+    payload: { lid: String(src.lid), gid: String(src.gid), eid: '-1', seat: '0', seatId: '0', zone: '0',
+               start: String(fromYmd), end: String(toYmd), pageIndex: '0', pageSize: '18' }
   }, jar);
-  if (res.getResponseCode() !== 200) throw new Error('Grid request failed (HTTP ' + res.getResponseCode() + ')');
+  // # On an error, include LibCal's short reason (like "Invalid Date.") so the email says what went wrong.
+  // # The grid reply never contains anything private, so this is safe to email.
+  if (res.getResponseCode() !== 200) {
+    const why = String(res.getContentText() || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+    throw new Error('Grid request failed (HTTP ' + res.getResponseCode() + (why ? ': ' + why : '') + ')');
+  }
   let data;
   try { data = JSON.parse(res.getContentText()); } catch (e) { throw new Error('Grid reply was not JSON'); }
   if (!data || !Array.isArray(data.slots)) throw new Error('Grid reply had an unexpected shape');
