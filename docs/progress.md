@@ -88,3 +88,12 @@ One entry per step from `docs/plan.md`. Each says what was built and how to chec
 - Fixes: the grid request now sends every field as plain text (like LibCal's page), and a failed grid request now puts LibCal's own reason in the email.
 - Release time confirmed: the 5th floor and Van Houten open 8 days ahead at midnight. Van Houten's Dec 10 was fully taken within one minute.
 - To test: paste Code.gs 0.2.1, then run `testFindSlots`. It must list slots. If it shows "Grid request failed", the email now says why.
+
+## Version 0.2.2: 4-person rooms always first, plus a review of the whole script
+
+- **4-person rooms first.** Settings saved by version 0.1 (which defaulted to the 8-person Van Houten Room 415) now turn into all 13 Moffitt 4-person rooms: 5th floor first, then the 4th floor. Day, time, and length are kept. If a booking ever includes the 8-person rooms, the 4-person pages are put in front and the 8-person page is tried last. Both the script and the extension do this.
+- **No broken night after updating.** Before, pasting 0.2.x over 0.1 left the old saved settings in place, and the evening planner would have crashed until you clicked Save in the extension. The script now upgrades the saved settings itself the first time it reads them.
+- **Every request sends plain-text form values,** like LibCal's own page (the add-to-cart and submit-times requests too, not just the grid).
+- **Clearer errors:** when LibCal refuses a request, the email includes LibCal's short reason.
+- **Two alarms at once:** the 5th floor and 4th floor alarms can both fire at midnight. They now take turns editing the job list.
+- Tests: 58 pass, and the settings page was checked in Chromium with old 0.1 settings (shows the two 4-person pages, keeps 3 PM, no Room 415).

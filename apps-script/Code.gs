@@ -7,7 +7,7 @@
 // # ============================================================================
 
 // # Version number: shown in the extension and in emails. Bump it on every change.
-const VERSION = '0.2.1';
+const VERSION = '0.2.2';
 
 // # Fixed facts about Berkeley's LibCal site
 const LIBCAL = 'https://berkeley.libcal.com';
@@ -16,6 +16,20 @@ const TZ = 'America/Los_Angeles';
 const COOKIE_HOSTS = ['berkeley.libcal.com', 'libauth.com'];
 // # If a request gets sent to one of these, the saved login has expired and a human must log in.
 const LOGIN_HOSTS = ['shib.berkeley.edu', 'auth.berkeley.edu'];
+
+// # Moffitt's 4-person study rooms, in the order to try them: 5th floor first (opens 8 days ahead
+// # at midnight), then the 4th floor (opens at midnight on the day itself). Checked 2026-12-02.
+const MOFFITT_SMALL_ROOMS = [
+  { name: 'Moffitt 5th floor (4-person rooms)', pagePath: '/reserve/moffitt-5', lid: 8868, gid: 16366,
+    release: { mode: 'daily', daysAhead: 8, time: '00:00' },
+    rooms: [['Hemlock', 62886], ['Ironwood', 62887], ['Juniper', 62888], ['Laurel', 62889], ['Mesquite', 62890], ['Palm', 62891], ['Redwood', 62892], ['Tamarack', 62893]].map(x => ({ eid: x[1], name: x[0] })) },
+  { name: 'Moffitt 4th floor (4-person rooms)', pagePath: '/reserve/moffitt-4', lid: 8868, gid: 16363,
+    release: { mode: 'daily', daysAhead: 0, time: '00:00' },
+    rooms: [['Egret', 62878], ['Goldeneye', 62879], ['Quail', 62880], ['Tern', 62881], ['Warbler', 62882]].map(x => ({ eid: x[1], name: x[0] })) }
+];
+// # Booking pages with 8-person rooms (Moffitt's Van Houten rooms 415 and 417).
+// # They are never the default, and if a booking includes them they are always tried LAST.
+const BIG_ROOM_GIDS = [16365];
 
 // # Politeness and timing limits at release time
 const MAX_TRIES = 10;        // # at most 10 tries...
@@ -117,9 +131,40 @@ function showStatus() {
 // # Default settings. Dry run is ON until you switch it off in the extension.
 const DEFAULT_SETTINGS = { dryRun: true, notifyEmail: '', bookings: [] };
 
-// # Read the saved settings (or the defaults if nothing is saved yet)
+// # Read the saved settings (or the defaults if nothing is saved yet).
+// # Settings saved by an older version are upgraded once and saved back, so the nightly run
+// # keeps working right after you paste in a new version, even before you click Save again.
 function getSettings_() {
-  return Object.assign({}, DEFAULT_SETTINGS, getJson_('SETTINGS', {}));
+  const saved = getJson_('SETTINGS', {});
+  if (Array.isArray(saved.bookings) && saved.bookings.some(b => !Array.isArray(b.sources))) {
+    try {
+      const upgraded = cleanSettings_(saved);
+      setJson_('SETTINGS', upgraded);
+      return Object.assign({}, DEFAULT_SETTINGS, upgraded);
+    } catch (e) { Logger.log('Could not upgrade the saved settings: ' + e.message); }
+  }
+  return Object.assign({}, DEFAULT_SETTINGS, saved);
+}
+
+// # Which pages to try, in order, for one booking:
+// # - settings from version 0.1 (one page, which defaulted to the 8-person Van Houten room)
+// #   become all Moffitt 4-person rooms
+// # - if the 8-person rooms are in the list, the 4-person pages go first and the 8-person ones last
+function bookingSources_(b) {
+  const copy = x => JSON.parse(JSON.stringify(x));
+  let sources = b.sources;
+  if (!Array.isArray(sources) && b.lid) {
+    sources = Number(b.lid) === 8868 ? copy(MOFFITT_SMALL_ROOMS)
+      : [{ name: b.label, pagePath: b.pagePath, lid: b.lid, gid: b.gid, rooms: b.rooms, release: b.release }];
+  }
+  if (!Array.isArray(sources)) return sources;
+  const isBig = src => BIG_ROOM_GIDS.indexOf(Number(src.gid)) >= 0;
+  if (sources.some(isBig)) {
+    const small = sources.filter(x => !isBig(x));
+    copy(MOFFITT_SMALL_ROOMS).forEach(p => { if (!small.some(x => Number(x.gid) === p.gid)) small.push(p); });
+    sources = small.concat(sources.filter(isBig));
+  }
+  return sources;
 }
 
 // # Check settings from the extension before saving them, so a typo can't break the nightly run.
@@ -129,9 +174,9 @@ function cleanSettings_(s) {
   const hm = /^\d{2}:\d{2}$/, ymd = /^\d{4}-\d{2}-\d{2}$/;
   s.bookings.forEach((b, i) => {
     const name = 'Booking ' + (i + 1) + (b.label ? ' (' + b.label + ')' : '');
-    // # Older settings had one page per booking; turn that into a one-item source list
-    let sources = b.sources;
-    if (!Array.isArray(sources) && b.lid) sources = [{ name: b.label, pagePath: b.pagePath, lid: b.lid, gid: b.gid, rooms: b.rooms, release: b.release }];
+    // # Pages to try, in order (older settings are upgraded; 4-person rooms always come first)
+    const wasOld = !Array.isArray(b.sources);
+    const sources = bookingSources_(b);
     if (!Array.isArray(sources) || !sources.length) throw new Error(name + ': choose where to book (at least one booking page)');
     const cleanSources = sources.map((src, k) => {
       const sname = name + ', page ' + (k + 1);
@@ -178,7 +223,7 @@ function cleanSettings_(s) {
     out.bookings.push({
       id: String(b.id || Utilities.getUuid()),
       enabled: b.enabled !== false,
-      label: String(b.label || ('Booking ' + (i + 1))).slice(0, 80),
+      label: String((wasOld && Number(b.lid) === 8868 ? 'Moffitt study room' : b.label) || ('Booking ' + (i + 1))).slice(0, 80),
       sources: cleanSources,
       days: days, dates: dates,
       start: start, hours: hours, group: group,
@@ -386,6 +431,12 @@ function follow_(url, jar, firstOpts) {
   throw new Error('Too many redirects');
 }
 
+// # LibCal's short reason for an error (like "Invalid Date."), as plain text, for the result email.
+// # These replies are about the request, never your login, so they're safe to email.
+function shortText_(res) {
+  return String(res.getContentText() || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || '(no reason given)';
+}
+
 // # Headers LibCal's own page sends with its background requests
 function ajaxHeaders_(src) {
   return { 'X-Requested-With': 'XMLHttpRequest', 'Referer': LIBCAL + src.pagePath, 'Origin': LIBCAL };
@@ -408,10 +459,7 @@ function getGrid_(src, fromYmd, toYmd, jar) {
   }, jar);
   // # On an error, include LibCal's short reason (like "Invalid Date.") so the email says what went wrong.
   // # The grid reply never contains anything private, so this is safe to email.
-  if (res.getResponseCode() !== 200) {
-    const why = String(res.getContentText() || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
-    throw new Error('Grid request failed (HTTP ' + res.getResponseCode() + (why ? ': ' + why : '') + ')');
-  }
+  if (res.getResponseCode() !== 200) throw new Error('Grid request failed (HTTP ' + res.getResponseCode() + ': ' + shortText_(res) + ')');
   let data;
   try { data = JSON.parse(res.getContentText()); } catch (e) { throw new Error('Grid reply was not JSON'); }
   if (!data || !Array.isArray(data.slots)) throw new Error('Grid reply had an unexpected shape');
@@ -456,13 +504,13 @@ function bookSlot_(b, src, room, slot, dateYmd, jar) {
 
   // # 1. Add the slot to LibCal's cart (LibCal holds it for about 5 minutes)
   const addRes = http_(LIBCAL + '/spaces/availability/booking/add', { method: 'post', headers: hdr, payload: {
-    'add[eid]': room.eid, 'add[gid]': src.gid, 'add[lid]': src.lid, 'add[start]': startStr, 'add[checksum]': slot.checksum,
-    'lid': src.lid, 'gid': src.gid, 'start': dateYmd, 'end': addDaysYmd_(dateYmd, 1)
+    'add[eid]': String(room.eid), 'add[gid]': String(src.gid), 'add[lid]': String(src.lid), 'add[start]': startStr, 'add[checksum]': String(slot.checksum),
+    'lid': String(src.lid), 'gid': String(src.gid), 'start': dateYmd, 'end': addDaysYmd_(dateYmd, 1)
   } }, jar);
   let added;
   try { added = JSON.parse(addRes.getContentText()); } catch (e) { added = null; }
   const held = added && added.bookings && added.bookings[0];
-  if (addRes.getResponseCode() !== 200 || !held) return { status: 'taken', detail: 'LibCal would not hold the slot (HTTP ' + addRes.getResponseCode() + ')' };
+  if (addRes.getResponseCode() !== 200 || !held) return { status: 'taken', detail: 'LibCal would not hold the slot (HTTP ' + addRes.getResponseCode() + ': ' + shortText_(addRes) + ')' };
   if (added.limitIssues) return { status: 'limit', detail: 'LibCal says this is over your limit' };
 
   // # 2. Choose the end time for the length you asked for (LibCal lists the allowed end times)
@@ -474,14 +522,14 @@ function bookSlot_(b, src, room, slot, dateYmd, jar) {
   // # 3. Submit the times
   const timesRes = http_(LIBCAL + '/ajax/space/times', { method: 'post', headers: hdr, payload: {
     'patron': '', 'patronHash': '', 'returnUrl': src.pagePath,
-    'bookings[0][id]': held.id, 'bookings[0][eid]': held.eid, 'bookings[0][seat_id]': held.seat_id || 0,
-    'bookings[0][gid]': held.gid, 'bookings[0][lid]': held.lid,
+    'bookings[0][id]': String(held.id), 'bookings[0][eid]': String(held.eid), 'bookings[0][seat_id]': String(held.seat_id || 0),
+    'bookings[0][gid]': String(held.gid), 'bookings[0][lid]': String(held.lid),
     'bookings[0][start]': String(held.start).slice(0, 16), 'bookings[0][end]': String(end).slice(0, 16),
-    'bookings[0][checksum]': checksum, 'method': 11
+    'bookings[0][checksum]': String(checksum), 'method': '11'
   } }, jar);
   let times;
   try { times = JSON.parse(timesRes.getContentText()); } catch (e) { times = {}; }
-  if (timesRes.getResponseCode() !== 200) return { status: 'error', detail: 'Submitting times failed (HTTP ' + timesRes.getResponseCode() + ')' };
+  if (timesRes.getResponseCode() !== 200) return { status: 'error', detail: 'Submitting times failed (HTTP ' + timesRes.getResponseCode() + ': ' + shortText_(timesRes) + ')' };
 
   // # 4. Open the booking page. This is where LibCal checks the login.
   const authPath = times.redirect || ('/spaces/auth?returnUrl=' + encodeURIComponent(src.pagePath));
@@ -585,11 +633,18 @@ function scheduleJob_(job, wakeAt) {
 // # Runs when an alarm goes off: removes the used alarm, then runs the job
 function releaseTrigger(e) {
   const id = e && e.triggerUid;
-  const jobs = getJson_('JOBS', {});
-  const job = jobs[id];
-  delete jobs[id];
-  setJson_('JOBS', jobs);
-  ScriptApp.getProjectTriggers().forEach(t => { if (t.getUniqueId() === id) ScriptApp.deleteTrigger(t); });
+  // # Two alarms can go off in the same minute (for example the 5th floor and the 4th floor at
+  // # midnight). The lock makes them take turns editing the job list so neither undoes the other.
+  const lock = LockService.getScriptLock();
+  let job;
+  lock.waitLock(20000);
+  try {
+    const jobs = getJson_('JOBS', {});
+    job = jobs[id];
+    delete jobs[id];
+    setJson_('JOBS', jobs);
+    ScriptApp.getProjectTriggers().forEach(t => { if (t.getUniqueId() === id) ScriptApp.deleteTrigger(t); });
+  } finally { lock.releaseLock(); }
   if (job) runRelease_(job);
 }
 

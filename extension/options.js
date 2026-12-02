@@ -361,10 +361,23 @@ async function testConnection() {
 }
 
 // # Older saved settings (one page per booking) are converted to the new shape
+// # Booking pages with 8-person rooms (Moffitt Van Houten). Never the default; always tried last.
+const BIG_ROOM_GIDS = [16365];
+
 function upgrade(b) {
   if (!b.sources) {
-    b.sources = [{ name: b.label || 'LibCal page', pagePath: b.pagePath || '/reserve/moffitt-pcs', lid: b.lid, gid: b.gid, rooms: b.rooms || [], release: b.release || { mode: 'daily', daysAhead: 7, time: '00:00' } }];
+    // # Version 0.1 had one page per booking, which defaulted to the 8-person Van Houten room.
+    // # Moffitt bookings become all Moffitt 4-person rooms instead.
+    if (Number(b.lid) === 8868) {
+      b.sources = copy(MOFFITT_SMALL_ROOMS);
+      if (!b.label || /4th floor/i.test(b.label)) b.label = 'Moffitt study room';
+    } else {
+      b.sources = [{ name: b.label || 'LibCal page', pagePath: b.pagePath, lid: b.lid, gid: b.gid, rooms: b.rooms || [], release: b.release || { mode: 'daily', daysAhead: 7, time: '00:00' } }];
+    }
   }
+  // # 4-person rooms always come first; any 8-person page goes to the end
+  const big = (src) => BIG_ROOM_GIDS.includes(Number(src.gid));
+  b.sources = b.sources.filter(x => !big(x)).concat(b.sources.filter(big));
   b.when = b.when || (b.dates && b.dates.length ? 'dates' : 'weekly');
   b.days = b.days || []; b.dates = b.dates || []; b.group = b.group || null;
   b.start = b.start || '14:00'; b.hours = b.hours || 2; b.maxHoursPerDay = b.maxHoursPerDay || 2;

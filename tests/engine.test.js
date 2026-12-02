@@ -42,6 +42,8 @@ function fakeFetch(url, req) {
   if (u.host === 'libauth.com') return u.pathname === '/linker' ? response(307, '', { Location: '/login/saml' }) : response(303, '', { Location: 'https://shib.berkeley.edu/idp/profile/SAML2/Redirect/SSO' });
   if (u.pathname === '/spaces/availability/grid') {
     const p = req.payload, gid = Number(p.gid), date = p.start;
+    if (Object.keys(p).some(k => typeof p[k] !== 'string')) scenario.nonText = true;
+    if (scenario.gridError) return response(400, 'Invalid Date.');
     if (!scenario.open[gid]) return response(200, JSON.stringify({ slots: [], windowEnd: true }));
     const slots = [];
     (ROOMS[gid] || []).forEach(eid => {
@@ -91,7 +93,7 @@ const ctx = {
   ContentService: { createTextOutput: t => ({ text: t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } }
 };
 vm.createContext(ctx);
-vm.runInContext(code + '\n;this.__exports = { cleanSettings_, laDate_, fmt_, addDaysYmd_, dayOfWeek_, releaseTime_, planner, runRelease_, doPost, status_, isLoggedIn_, groupRoomHint_ };', ctx);
+vm.runInContext(code + '\n;this.__exports = { cleanSettings_, laDate_, fmt_, addDaysYmd_, dayOfWeek_, releaseTime_, planner, runRelease_, doPost, status_, isLoggedIn_, groupRoomHint_, getSettings_, releaseTrigger };', ctx);
 const G = ctx.__exports;
 
 let pass = 0, fail = 0;
@@ -120,7 +122,21 @@ let c = G.cleanSettings_({ bookings: [solo] });
 check('dry run on by default', c.dryRun === true);
 check('two pages kept in order', c.bookings[0].sources.map(s => s.name).join(',') === 'Moffitt 5th floor,Moffitt 4th floor');
 const old = G.cleanSettings_({ bookings: [{ label: 'old', pagePath: '/reserve/moffitt-pcs', lid: 8868, gid: 16365, rooms: [{ eid: 62884, name: 'Room 415' }], days: [1], start: '14:00', hours: 2, release: { mode: 'daily', daysAhead: 7, time: '00:00' } }] });
-check('old one-page settings still accepted', old.bookings[0].sources.length === 1 && old.bookings[0].sources[0].gid === 16365);
+check('old 0.1 settings (Van Houten) become all Moffitt 4-person rooms', old.bookings[0].sources.map(x => x.gid).join(',') === '16366,16363', old.bookings[0].sources.map(x => x.gid));
+check('old settings keep their days, time and length', old.bookings[0].days.join() === '1' && old.bookings[0].start === '14:00' && old.bookings[0].hours === 2);
+const VH = { name: 'Van Houten (8-person)', pagePath: '/reserve/moffitt-pcs', lid: 8868, gid: 16365, rooms: [{ eid: 62884, name: 'Room 415' }], release: { mode: 'daily', daysAhead: 8, time: '00:00' } };
+const vhOnly = G.cleanSettings_({ bookings: [Object.assign({}, solo, { sources: [VH] })] });
+check('8-person only: 4-person pages are added in front', vhOnly.bookings[0].sources.map(x => x.gid).join(',') === '16366,16363,16365', vhOnly.bookings[0].sources.map(x => x.gid));
+const vhFirst = G.cleanSettings_({ bookings: [Object.assign({}, solo, { sources: [VH, FIFTH, FOURTH] })] });
+check('8-person first: moved to last', vhFirst.bookings[0].sources.map(x => x.gid).join(',') === '16366,16363,16365', vhFirst.bookings[0].sources.map(x => x.gid));
+check('4-person only: left alone', G.cleanSettings_({ bookings: [solo] }).bookings[0].sources.length === 2);
+store.SETTINGS = JSON.stringify({ dryRun: true, bookings: [{ id: 'v1', enabled: true, label: 'Moffitt 4th floor', pagePath: '/reserve/moffitt-pcs', lid: 8868, gid: 16365, rooms: [{ eid: 62884, name: 'Room 415' }], days: [1, 2, 3, 4, 5], start: '15:00', hours: 2, release: { mode: 'daily', daysAhead: 7, time: '00:00' }, maxHoursPerDay: 2 }] });
+const up = G.getSettings_();
+check('saved 0.1 settings upgrade themselves after pasting the new version', up.bookings[0].sources.length === 2 && up.bookings[0].sources[0].gid === 16366 && up.bookings[0].label === 'Moffitt study room' && up.bookings[0].start === '15:00', up.bookings[0]);
+check('upgraded settings are saved back', Array.isArray(JSON.parse(store.SETTINGS).bookings[0].sources));
+let plannerErr = ''; try { G.planner(); } catch (e) { plannerErr = e.message; }
+check('planner runs on upgraded old settings', !plannerErr, plannerErr);
+reset();
 c = G.cleanSettings_({ bookings: [group] });
 check('group: member #2 gets 8-10 AM', c.bookings[0].start === '08:00' && c.bookings[0].hours === 2);
 let threw = ''; try { G.cleanSettings_({ bookings: [Object.assign({}, group, { group: Object.assign({}, group.group, { start: '18:00' }) })] }); } catch (e) { threw = e.message; }
@@ -190,6 +206,10 @@ const t0 = Date.now();
 G.runRelease_({ bookingId: 'solo', date: D, sourceIndex: 0, releaseAt: Date.now() });
 check('never opened -> exactly 10 grid requests', reqs(/grid/).length === 10, reqs(/grid/).length);
 check('bounded to about 3-5 seconds', Date.now() - t0 < 6000, Date.now() - t0);
+check('every form value sent as text', !scenario.nonText);
+reset(); useSettings([solo]); scenario.gridError = true;
+G.runRelease_({ bookingId: 'solo', date: D, sourceIndex: 1, releaseAt: Date.now() });
+check('a grid error email includes LibCal\'s reason', mails.length === 1 && /HTTP 400: Invalid Date\./.test(mails[0].body), mails[0] && mails[0].body);
 reset(); useSettings([solo], { dryRun: false }); scenario.open = {};
 G.runRelease_({ bookingId: 'solo', date: D, sourceIndex: 0, releaseAt: Date.now(), catchUp: true });
 check('already-open retry: only 2 grid requests, no email', reqs(/grid/).length === 2 && mails.length === 0);
@@ -225,6 +245,9 @@ check('no duplicate alarms after planning twice', jobs.length === triggers.filte
 const alarm = triggers.find(t => t.fn === 'releaseTrigger' && JSON.parse(store.JOBS)[t.id].date === nextRelease);
 const job = JSON.parse(store.JOBS)[alarm.id];
 check('alarm is 4 minutes before release', Math.abs((job.releaseAt - alarm.at.getTime()) - 4 * 60 * 1000) < 1000);
+const jobsBefore = Object.keys(JSON.parse(store.JOBS)).length;
+G.releaseTrigger({ triggerUid: alarm.id });
+check('a fired alarm removes its job and its trigger', Object.keys(JSON.parse(store.JOBS)).length === jobsBefore - 1 && !triggers.some(t => t.id === alarm.id));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
