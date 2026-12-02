@@ -88,5 +88,6 @@ The room list is in each page's HTML as `resources.push({ eid, gid, lid, title, 
 ### Release times
 
 - At 3:28 PM on Tue Dec 1, the 5th floor and Van Houten grids showed slots **through Wed Dec 9** (8 days ahead) and `windowEnd: true` for Dec 10. So "7 days in advance" behaves like 8 calendar days, released once a day at a time not yet pinned down. Settings default to **8 days ahead at 12:00 AM** until the watcher confirms it.
+- A watcher checked Dec 10 every 5 minutes from 3:29 PM to 5:29 PM on Dec 1: still closed the whole time. So the daily release is not in the afternoon; midnight or early morning is most likely. `startReleaseFinder` in the script (hourly for 25 hours) will pin it down.
 - The 4th floor 4-person rooms open **at midnight on the same day**.
 - Dead week (RRR week) is Dec 7 to 11, 2026 ([registrar calendar](https://registrar.berkeley.edu/wp-content/uploads/UCB_AcademicCalendar_2026-27_a11y.pdf)). Van Houten was 100% booked Dec 6 to 9; the 5th floor still had many free hours (52 on Dec 7, 117 on Dec 8, 143 on Dec 9).
