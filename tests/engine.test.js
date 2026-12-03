@@ -33,7 +33,11 @@ const ROOMS = { 16366: [62886, 62887], 16363: [62878] };   // # Hemlock, Ironwoo
 
 // # Fake LibCal
 function fakeFetch(url, req) {
-  requests.push({ url, method: req.method, payload: req.payload, cookie: req.headers.Cookie });
+  // # A form sent as encoded text is read back the way LibCal reads it (missing fields stay missing)
+  if (typeof req.payload === 'string' && /x-www-form-urlencoded/.test(req.contentType || '')) {
+    req = Object.assign({}, req, { payload: Object.fromEntries(new URLSearchParams(req.payload)) });
+  }
+  requests.push({ url, method: req.method, payload: req.payload, cookie: req.headers.Cookie, contentType: req.contentType });
   const u = new URL(url);
   if (u.host === 'berkeley.libcal.com' && u.pathname === '/spaces/auth') {
     if (!scenario.loggedIn) return response(302, '', { Location: 'https://libauth.com/linker?app=x' });
@@ -44,6 +48,7 @@ function fakeFetch(url, req) {
     const p = req.payload, gid = Number(p.gid), date = p.start;
     if (Object.keys(p).some(k => typeof p[k] !== 'string')) scenario.nonText = true;
     if (scenario.gridError) return response(400, 'Invalid Date.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(p.start || '') || !/^\d{4}-\d{2}-\d{2}$/.test(p.end || '')) return response(400, 'Invalid Date.');
     if (!scenario.open[gid]) return response(200, JSON.stringify({ slots: [], windowEnd: true }));
     const slots = [];
     (ROOMS[gid] || []).forEach(eid => {
@@ -93,7 +98,7 @@ const ctx = {
   ContentService: { createTextOutput: t => ({ text: t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } }
 };
 vm.createContext(ctx);
-vm.runInContext(code + '\n;this.__exports = { cleanSettings_, laDate_, fmt_, addDaysYmd_, dayOfWeek_, releaseTime_, planner, runRelease_, doPost, status_, isLoggedIn_, groupRoomHint_, getSettings_, releaseTrigger, setup };', ctx);
+vm.runInContext(code + '\n;this.__exports = { cleanSettings_, laDate_, fmt_, addDaysYmd_, dayOfWeek_, releaseTime_, planner, runRelease_, doPost, status_, isLoggedIn_, groupRoomHint_, getSettings_, releaseTrigger, setup, getGrid_, formBody_, MOFFITT_SMALL_ROOMS };', ctx);
 const G = ctx.__exports;
 
 let pass = 0, fail = 0;
@@ -255,6 +260,13 @@ G.setup();
 const sj = Object.values(JSON.parse(store.JOBS || '{}'));
 check('setup plans right away: tomorrow gets a quick try on the 5th floor', sj.some(j => j.date === G.addDaysYmd_(today, 1) && j.catchUp && j.sourceIndex === 0), sj);
 check('setup plans right away: 4th floor alarm for tomorrow at midnight', sj.some(j => j.date === G.addDaysYmd_(today, 1) && !j.catchUp && j.sourceIndex === 1), sj);
+
+// # 0.3.1: forms go out as the exact text a browser sends (the Dec 9 and Dec 10 runs got HTTP 400)
+reset();
+G.getGrid_(G.MOFFITT_SMALL_ROOMS[0], '2026-12-09', '2026-12-10', {});
+const gr = reqs(/grid/)[0];
+check('grid form is sent as encoded text', /x-www-form-urlencoded/.test(gr.contentType) && gr.payload.start === '2026-12-09' && gr.payload.end === '2026-12-10' && gr.payload.eid === '-1', gr);
+check('form encoding keeps spaces and brackets readable', G.formBody_({ 'add[start]': '2026-12-10 13:00', n: 5 }) === 'add%5Bstart%5D=2026-12-10%2013%3A00&n=5');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

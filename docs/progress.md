@@ -102,3 +102,11 @@ One entry per step from `docs/plan.md`. Each says what was built and how to chec
 
 - Running `setup` now also runs the planner straight away and lists what it scheduled. Dates that are already open (for example tomorrow on the 5th floor) get a try within a few minutes, and tonight's midnight releases (the 4th floor for tomorrow) get their alarms, without waiting for the 6 PM planner.
 - To test: paste Code.gs 0.3.0, save, run `setup`. The log lists "Trying soon" and "Alarm set" lines, and says whether practice mode is on.
+
+## Version 0.3.1: room-grid HTTP 400 on the Dec 9 and Dec 10 runs
+
+- **What happened:** both midnight runs (Dec 2 for Dec 9, Dec 3 for Dec 10) emailed "Grid request failed (HTTP 400). The grid request may need the Step 3 recording to fix." That wording only exists in version 0.1.0, so the script in Apps Script was still 0.1.0 both nights. The fixes from 0.2.1 onward had never been pasted in. The Step 3 recording does not need redoing: the grid request was re-checked against berkeley.libcal.com on Dec 3 and is correct.
+- **What LibCal does (checked Dec 3):** the grid answers 200 for every open date (Dec 9 and Dec 10 on the 5th floor included). It answers **400 "Invalid Date."** only when `start`/`end` are missing or unreadable, and **400 "Invalid value."** when the body is not a normal web form. Without the `Referer` header it answers 403 "Invalid Referrer." (the script sends it).
+- **Fix:** every LibCal form (grid, add to cart, submit times) is now encoded by the script itself into the exact text a browser sends, with `Content-Type: application/x-www-form-urlencoded; charset=UTF-8`, instead of leaving the encoding to Apps Script. That exact text was sent to LibCal from this session and got slots back.
+- **Tests:** 62 pass. The fake LibCal now reads the form the way LibCal does and answers 400 "Invalid Date." when the dates are missing.
+- **To test:** paste Code.gs 0.3.1, save, run `testFindSlots`. It must list slots for both pages. Then run `setup`.

@@ -7,7 +7,7 @@
 // # ============================================================================
 
 // # Version number: shown in the extension and in emails. Bump it on every change.
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 
 // # Fixed facts about Berkeley's LibCal site
 const LIBCAL = 'https://berkeley.libcal.com';
@@ -419,11 +419,23 @@ function http_(url, opts, jar) {
   const ck = cookieHeader_(jar, host);
   if (ck) headers.Cookie = ck;
   const req = { method: opts.method || 'get', headers: headers, followRedirects: false, muteHttpExceptions: true };
+  if (opts.form) {
+    // # Forms are encoded here, by hand, into the exact text a browser sends
+    // # (checked against berkeley.libcal.com on 2026-12-03), instead of leaving it to Apps Script.
+    req.payload = formBody_(opts.form);
+    req.contentType = 'application/x-www-form-urlencoded; charset=UTF-8';
+  }
   if (opts.payload !== undefined) req.payload = opts.payload;
   if (opts.contentType) req.contentType = opts.contentType;
   const res = UrlFetchApp.fetch(url, req);
   absorbCookies_(jar, host, res);
   return res;
+}
+
+// # Turn { start: '2026-12-09', eid: -1 } into 'start=2026-12-09&eid=-1'. Every value becomes text,
+// # and nothing is left out: LibCal answers "400 Invalid Date." if the dates go missing.
+function formBody_(fields) {
+  return Object.keys(fields).map(k => encodeURIComponent(k) + '=' + encodeURIComponent(String(fields[k]))).join('&');
 }
 
 // # Follow a chain of redirects ourselves. Stops (without visiting) if the chain heads to CalNet.
@@ -464,7 +476,7 @@ function getGrid_(src, fromYmd, toYmd, jar) {
   const res = http_(LIBCAL + '/spaces/availability/grid', {
     method: 'post', headers: ajaxHeaders_(src),
     // # Every value is sent as plain text, exactly like LibCal's own page sends them
-    payload: { lid: String(src.lid), gid: String(src.gid), eid: '-1', seat: '0', seatId: '0', zone: '0',
+    form: { lid: String(src.lid), gid: String(src.gid), eid: '-1', seat: '0', seatId: '0', zone: '0',
                start: String(fromYmd), end: String(toYmd), pageIndex: '0', pageSize: '18' }
   }, jar);
   // # On an error, include LibCal's short reason (like "Invalid Date.") so the email says what went wrong.
@@ -513,7 +525,7 @@ function bookSlot_(b, src, room, slot, dateYmd, jar) {
   const hdr = ajaxHeaders_(src);
 
   // # 1. Add the slot to LibCal's cart (LibCal holds it for about 5 minutes)
-  const addRes = http_(LIBCAL + '/spaces/availability/booking/add', { method: 'post', headers: hdr, payload: {
+  const addRes = http_(LIBCAL + '/spaces/availability/booking/add', { method: 'post', headers: hdr, form: {
     'add[eid]': String(room.eid), 'add[gid]': String(src.gid), 'add[lid]': String(src.lid), 'add[start]': startStr, 'add[checksum]': String(slot.checksum),
     'lid': String(src.lid), 'gid': String(src.gid), 'start': dateYmd, 'end': addDaysYmd_(dateYmd, 1)
   } }, jar);
@@ -530,7 +542,7 @@ function bookSlot_(b, src, room, slot, dateYmd, jar) {
   if (held.end !== wantEnd && i >= 0) { end = held.options[i]; checksum = held.optionChecksums[i]; }
 
   // # 3. Submit the times
-  const timesRes = http_(LIBCAL + '/ajax/space/times', { method: 'post', headers: hdr, payload: {
+  const timesRes = http_(LIBCAL + '/ajax/space/times', { method: 'post', headers: hdr, form: {
     'patron': '', 'patronHash': '', 'returnUrl': src.pagePath,
     'bookings[0][id]': String(held.id), 'bookings[0][eid]': String(held.eid), 'bookings[0][seat_id]': String(held.seat_id || 0),
     'bookings[0][gid]': String(held.gid), 'bookings[0][lid]': String(held.lid),
