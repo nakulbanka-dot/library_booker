@@ -93,7 +93,7 @@ const ctx = {
   ContentService: { createTextOutput: t => ({ text: t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } }
 };
 vm.createContext(ctx);
-vm.runInContext(code + '\n;this.__exports = { cleanSettings_, laDate_, fmt_, addDaysYmd_, dayOfWeek_, releaseTime_, planner, runRelease_, doPost, status_, isLoggedIn_, groupRoomHint_, getSettings_, releaseTrigger };', ctx);
+vm.runInContext(code + '\n;this.__exports = { cleanSettings_, laDate_, fmt_, addDaysYmd_, dayOfWeek_, releaseTime_, planner, runRelease_, doPost, status_, isLoggedIn_, groupRoomHint_, getSettings_, releaseTrigger, setup };', ctx);
 const G = ctx.__exports;
 
 let pass = 0, fail = 0;
@@ -248,6 +248,13 @@ check('alarm is 4 minutes before release', Math.abs((job.releaseAt - alarm.at.ge
 const jobsBefore = Object.keys(JSON.parse(store.JOBS)).length;
 G.releaseTrigger({ triggerUid: alarm.id });
 check('a fired alarm removes its job and its trigger', Object.keys(JSON.parse(store.JOBS)).length === jobsBefore - 1 && !triggers.some(t => t.id === alarm.id));
+
+reset();
+useSettings([Object.assign({}, solo, { days: [], dates: [G.addDaysYmd_(today, 1)] })]);
+G.setup();
+const sj = Object.values(JSON.parse(store.JOBS || '{}'));
+check('setup plans right away: tomorrow gets a quick try on the 5th floor', sj.some(j => j.date === G.addDaysYmd_(today, 1) && j.catchUp && j.sourceIndex === 0), sj);
+check('setup plans right away: 4th floor alarm for tomorrow at midnight', sj.some(j => j.date === G.addDaysYmd_(today, 1) && !j.catchUp && j.sourceIndex === 1), sj);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

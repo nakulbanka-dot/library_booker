@@ -97,3 +97,8 @@ One entry per step from `docs/plan.md`. Each says what was built and how to chec
 - **Clearer errors:** when LibCal refuses a request, the email includes LibCal's short reason.
 - **Two alarms at once:** the 5th floor and 4th floor alarms can both fire at midnight. They now take turns editing the job list.
 - Tests: 58 pass, and the settings page was checked in Chromium with old 0.1 settings (shows the two 4-person pages, keeps 3 PM, no Room 415).
+
+## Version 0.3.0: start booking right after updating
+
+- Running `setup` now also runs the planner straight away and lists what it scheduled. Dates that are already open (for example tomorrow on the 5th floor) get a try within a few minutes, and tonight's midnight releases (the 4th floor for tomorrow) get their alarms, without waiting for the 6 PM planner.
+- To test: paste Code.gs 0.3.0, save, run `setup`. The log lists "Trying soon" and "Alarm set" lines, and says whether practice mode is on.

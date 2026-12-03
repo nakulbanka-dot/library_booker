@@ -7,7 +7,7 @@
 // # ============================================================================
 
 // # Version number: shown in the extension and in emails. Bump it on every change.
-const VERSION = '0.2.2';
+const VERSION = '0.3.0';
 
 // # Fixed facts about Berkeley's LibCal site
 const LIBCAL = 'https://berkeley.libcal.com';
@@ -48,6 +48,16 @@ function setup() {
   ensureTriggers_();
   const tz = Session.getScriptTimeZone();
   Logger.log('Daily timers are set. Version ' + VERSION + '.');
+  // # Plan right away instead of waiting for 6 PM, so dates that are already open (like tomorrow)
+  // # get an attempt within a few minutes and tonight's midnight releases get their alarms.
+  if (getSettings_().bookings.some(b => b.enabled)) {
+    planner();
+    const jobs = getJson_('JOBS', {});
+    Object.keys(jobs).map(k => jobs[k]).sort((a, b) => a.releaseAt - b.releaseAt).forEach(j =>
+      Logger.log((j.catchUp ? 'Trying soon (already open): ' : 'Alarm set: ') + j.date + ', page ' + ((j.sourceIndex || 0) + 1) +
+        (j.catchUp ? '' : ', opens ' + fmt_(new Date(j.releaseAt), 'EEE MMM d, h:mm a'))));
+    Logger.log('Practice mode is ' + (getSettings_().dryRun ? 'ON (nothing will really be booked).' : 'OFF (rooms will really be booked).'));
+  }
   Logger.log('Project time zone: ' + tz + (tz === TZ ? ' (good)' : ' -> please change it to America/Los_Angeles in Project Settings'));
   Logger.log('Next: Deploy > New deployment > Web app, then paste the URL into the Chrome extension.');
 }
