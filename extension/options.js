@@ -35,24 +35,35 @@ function niceDate(ymd) {
 
 // # ---- Drawing the page -------------------------------------------------------------
 
-// # The "I am" choices and the turn-by-turn schedule line for a group
+// # A group member's name for display ("Person 2" until a name is typed)
+function memName(g, k) { return (g.members[k] && g.members[k].name.trim()) || 'Person ' + (k + 1); }
+// # The "I am" choices
 function meOptions(g) {
   return `<option value="-1" ${g.me < 0 ? 'selected' : ''}>Choose yourself...</option>` +
-    g.members.map((m, k) => `<option value="${k}" ${g.me === k ? 'selected' : ''}>${k + 1}. ${esc(m.name || 'Person ' + (k + 1))}</option>`).join('');
+    g.members.map((m, k) => `<option value="${k}" ${g.me === k ? 'selected' : ''}>${esc(memName(g, k))}</option>`).join('');
+}
+// # Who goes when, for one start time: "6-8 PM You, 8-10 PM Catherine"
+function turnsText(g, start) {
+  return g.members.map((m, k) => niceHour(addHours(start, k * HOURS)).replace(':00', '') + '-' + niceHour(addHours(start, (k + 1) * HOURS)).replace(':00', '') + ' ' +
+    (k === g.me ? 'you' : memName(g, k))).join(', ');
 }
 function scheduleHtml(g) {
-  return g.members.map((m, k) => `${niceHour(addHours(g.start, k * HOURS))}: <b>${esc(m.name || 'Person ' + (k + 1))}</b>${k === g.me ? ' (you)' : ''}`).join(' &middot; ') +
-    ` &middot; ends ${niceHour(addHours(g.start, g.members.length * HOURS))}` +
-    (g.me < 0 ? '<br><span class="bad">Choose which person you are before saving.</span>' : '');
+  return g.starts.map((st, k) => `<li>${k === 0 ? '<b>Plan A</b>' : 'Backup ' + String.fromCharCode(65 + k)}: ${esc(turnsText(g, st))}</li>`).join('') +
+    (g.me < 0 ? '<li class="bad">Choose which person you are before saving.</li>' : '');
 }
 // # Group start choices that let every 2-hour turn end by midnight
-function groupStartOptions(g) {
+function groupStartOptions(g, selected) {
   let html = '';
   for (let h = 0; h + HOURS * g.members.length <= 24; h++) {
     const v = String(h).padStart(2, '0') + ':00';
-    html += `<option value="${v}" ${v === g.start ? 'selected' : ''}>${niceHour(v)}</option>`;
+    html += `<option value="${v}" ${v === selected ? 'selected' : ''}>${niceHour(v)}</option>`;
   }
   return html;
+}
+// # Keep every group start time early enough that the last turn ends by midnight
+function fitStarts(g) {
+  const latest = 24 - HOURS * g.members.length;
+  g.starts = [...new Set(g.starts.map(t => Number(t.slice(0, 2)) > latest ? String(latest).padStart(2, '0') + ':00' : t))];
 }
 // # Update just those parts in place, so typing a name never redraws the page (which would steal your cursor)
 function refreshGroup(i) {
@@ -60,6 +71,12 @@ function refreshGroup(i) {
   if (!card || !g) return;
   card.querySelector('[data-g=me]').innerHTML = meOptions(g);
   card.querySelector('[data-status=schedule]').innerHTML = scheduleHtml(g);
+  card.querySelector('[data-status=title]').textContent = groupTitle(g);
+}
+// # The card's heading for a group: "With Catherine: 6-8 PM you, 8-10 PM Catherine"
+function groupTitle(g) {
+  const others = g.members.map((m, k) => k === g.me ? null : memName(g, k)).filter(Boolean);
+  return 'With ' + others.join(', ') + ': ' + turnsText(g, g.starts[0]);
 }
 
 // # The search order in words, e.g. "Tries 5-7 PM, then 8-10 PM, then 1 hour: 5-6, 6-7, 8-9, 9-10 PM.
@@ -96,23 +113,39 @@ function bookingHtml(b, i) {
     <p class="muted">${esc(orderText(b))}</p>`;
   const groupHtml = !g ? '' : `
     <div class="panel" style="margin:8px 0">
-      <p class="muted">Each person takes a 2-hour turn, back to back, in the same room. Everyone installs Library Booker with their own account and books their own turn. Each booking sends a calendar invite to the rest of the group.</p>
+      <div class="info">
+        <b>How it works:</b> Berkeley lets each person book 2 hours a day. So you take turns: you book your 2 hours from your account,
+        your friend books the next 2 hours from theirs, <b>in the same room</b>.<br>
+        <b>Same room:</b> at midnight both of your scripts search at the same moment and pick the same room
+        (the first one where <i>everyone's</i> turns are free). If a friend already booked, yours joins their room.
+        Each booking also sends a calendar invite to the others.
+      </div>
+      <label>Step 1. Who's in the group (in turn order)</label>
       <table style="width:100%">${g.members.map((m, k) => `<tr>
         <td>${k + 1}.</td>
-        <td><input type="text" data-mem="name" data-k="${k}" value="${esc(m.name)}" placeholder="Name"></td>
+        <td><input type="text" data-mem="name" data-k="${k}" value="${esc(m.name)}" placeholder="${k === 0 ? 'First name' : 'Friend\'s first name'}"></td>
         <td><input type="email" data-mem="email" data-k="${k}" value="${esc(m.email)}" placeholder="email@berkeley.edu"></td>
         <td><button class="small" data-act="memRemove" data-k="${k}" ${g.members.length <= 2 ? 'disabled' : ''} aria-label="Remove person">&times;</button></td></tr>`).join('')}</table>
-      <button class="small" data-act="memAdd" ${g.members.length >= 8 ? 'disabled' : ''}>+ Add person</button>
-      <div class="row">
-        <div class="grow"><label>I am</label><select data-g="me">${meOptions(g)}</select></div>
-        <div class="grow"><label>First turn starts at</label><select data-g="start">${groupStartOptions(g)}</select></div>
+      <button class="small" data-act="memAdd" ${g.members.length >= 8 ? 'disabled' : ''}>+ Add another friend</button>
+      <div class="row" style="margin-top:8px">
+        <div class="grow"><label>Which one are you?</label><select data-g="me">${meOptions(g)}</select></div>
       </div>
-      <p class="muted" data-status="schedule">${scheduleHtml(g)}</p>
-      <button class="small" data-act="copyCode">Copy group code for friends</button> <span class="muted" data-status="code"></span>
+      <label style="margin-top:8px">Step 2. When the first turn starts (backups are tried if no room fits)</label>
+      <ol class="times">${g.starts.map((t, k) => `<li><div class="row">
+        <select data-gstart="${k}" style="width:auto" aria-label="Plan ${k + 1} start">${groupStartOptions(g, t)}</select>
+        <button class="small" data-act="gUp" data-k="${k}" ${k === 0 ? 'disabled' : ''} aria-label="Move up">&uarr;</button>
+        <button class="small" data-act="gDown" data-k="${k}" ${k === g.starts.length - 1 ? 'disabled' : ''} aria-label="Move down">&darr;</button>
+        ${g.starts.length > 1 ? `<button class="small" data-act="gRemove" data-k="${k}" aria-label="Remove">&times;</button>` : ''}
+      </div></li>`).join('')}</ol>
+      ${g.starts.length < MAX_TIMES ? '<button class="small" data-act="gAdd">+ Add a backup start time</button>' : ''}
+      <ul class="muted" data-status="schedule" style="margin-top:6px">${scheduleHtml(g)}</ul>
+      <label style="margin-top:8px">Step 3. Save, then send your friends the invite</label>
+      <button class="small" data-act="copyCode">Copy invite for friends</button> <span class="muted" data-status="code"></span>
+      <p class="muted">Keep everyone's names spelled the same on every computer: that's how the scripts recognise each other's bookings.</p>
     </div>`;
   return `
     <div class="row">
-      <span class="slot grow">${g ? 'Group plan' : esc(niceHour(b.times[0]) + ' to ' + niceHour(addHours(b.times[0], HOURS))) + (b.times.length > 1 ? ' <span class="muted">+ ' + (b.times.length - 1) + ' backup' + (b.times.length > 2 ? 's' : '') + '</span>' : '')}</span>
+      <span class="slot grow" data-status="title">${g ? esc(groupTitle(g)) : esc(niceHour(b.times[0]) + ' to ' + niceHour(addHours(b.times[0], HOURS))) + (b.times.length > 1 ? ' <span class="muted">+ ' + (b.times.length - 1) + ' backup' + (b.times.length > 2 ? 's' : '') + '</span>' : '')}</span>
       <label class="inline"><input type="checkbox" data-f="enabled" ${b.enabled ? 'checked' : ''}> On</label>
       ${state.bookings.length > 1 ? '<button class="small" data-act="delete">Remove</button>' : ''}
     </div>
@@ -154,14 +187,17 @@ function onEdit(i, e, isChange) {
   }
   if (d.time !== undefined) { b.times[Number(d.time)] = el.value; if (isChange) render(); return; }
   if (d.mem) { b.group.members[Number(d.k)][d.mem] = el.value; refreshGroup(i); return; }
-  if (d.g) { b.group[d.g] = d.g === 'start' ? el.value : Number(el.value); refreshGroup(i); return; }
+  if (d.g === 'me') { b.group.me = Number(el.value); refreshGroup(i); return; }
+  if (d.gstart !== undefined) { b.group.starts[Number(d.gstart)] = el.value; if (isChange) render(); return; }
   const f = d.f;
   if (!f) return;
   if (f === 'enabled') { b.enabled = el.checked; if (isChange) render(); return; }
   if (f === 'when') { b.when = el.value; if (isChange) render(); return; }
   if (f === 'allowOneHour') { b.allowOneHour = el.checked; if (isChange) render(); return; }
   if (f === 'isGroup') {
-    b.group = el.checked ? { members: [{ name: '', email: '' }, { name: '', email: '' }, { name: '', email: '' }, { name: '', email: '' }], me: 0, start: '06:00' } : null;
+    // # Start with 2 people (you and one friend), you go first, starting at your first-choice time
+    b.group = el.checked ? { members: [{ name: '', email: '' }, { name: '', email: '' }], me: 0, starts: [b.times[0]] } : null;
+    if (b.group) fitStarts(b.group);
     if (isChange) render();
   }
 }
@@ -204,38 +240,115 @@ async function onClick(i, e, card) {
   if (act === 'memAdd') {
     b.group.members.push({ name: '', email: '' });
     // # Keep the whole plan before midnight when someone is added
-    while (Number(b.group.start.slice(0, 2)) + HOURS * b.group.members.length > 24) b.group.start = addHours(b.group.start, -1);
+    fitStarts(b.group);
     return render();
   }
-  if (act === 'memRemove') { b.group.members.splice(k, 1); if (b.group.me >= b.group.members.length) b.group.me = -1; return render(); }
+  if (act === 'memRemove') {
+    b.group.members.splice(k, 1);
+    if (b.group.me === k) b.group.me = -1; else if (b.group.me > k) b.group.me--;
+    return render();
+  }
+  const gswap = (a, c) => { [b.group.starts[a], b.group.starts[c]] = [b.group.starts[c], b.group.starts[a]]; };
+  if (act === 'gUp') { gswap(k, k - 1); return render(); }
+  if (act === 'gDown') { gswap(k, k + 1); return render(); }
+  if (act === 'gRemove') { b.group.starts.splice(k, 1); return render(); }
+  if (act === 'gAdd') {
+    // # Suggest the hour before your last start time (or the latest one that still fits)
+    const last = b.group.starts[b.group.starts.length - 1];
+    let next = addHours(last, -1);
+    if (Number(next.slice(0, 2)) < 0 || b.group.starts.includes(next)) next = '08:00';
+    b.group.starts.push(next);
+    fitStarts(b.group);
+    return render();
+  }
   if (act === 'copyCode') {
-    // # The group code is this booking without "which person I am", so each friend picks themselves
-    const shared = Object.assign(copy(b), { id: undefined, enabled: true });
+    const out = card.querySelector('[data-status=code]');
+    const problem = groupProblem(b.group);
+    if (problem) { out.className = 'bad'; out.textContent = problem; return; }
+    // # The invite carries this plan plus who sent it, so a friend in a 2-person group is picked automatically
+    const shared = Object.assign(copy(b), { id: undefined, enabled: true, plan: b.plan || b.id });
+    shared.from = b.group.me;
     shared.group.me = -1;
     const code = 'LBGROUP:' + btoa(unescape(encodeURIComponent(JSON.stringify(shared))));
-    await navigator.clipboard.writeText(code);
-    card.querySelector('[data-status=code]').textContent = 'Copied. Send it to your friends; they paste it under "Join a friend\'s group".';
+    const others = b.group.members.filter((m, j) => j !== b.group.me).map(m => m.name.trim()).join(' and ');
+    const text = 'Hey ' + others + '! Join my Library Booker group so we book the same Moffitt room.\n' +
+      '1. Open Library Booker settings (click the extension, then Settings).\n' +
+      '2. Under "2. When to book", open "Join a friend\'s group", paste this whole message, and click Join.\n' +
+      '3. Untick "Practice mode" (section 3) so it books for real, then click Save.\n\n' + code;
+    await navigator.clipboard.writeText(text);
+    out.className = 'good';
+    out.textContent = 'Copied! Paste it into a text to ' + others + '.';
   }
 }
 
-// # Join a friend's group from the code they sent
+// # Anything that would stop a group plan from saving, in words (or '' if it's fine)
+function groupProblem(g) {
+  if (g.members.some(m => !m.name.trim())) return 'Type everyone\'s name first.';
+  if (new Set(g.members.map(m => m.name.trim().toLowerCase())).size < g.members.length) return 'Two people have the same name. Add a last initial.';
+  if (g.me < 0) return 'Choose which one you are first.';
+  return '';
+}
+
+// # Join a friend's group from the invite they sent (the whole text message works, not just the code)
 function joinGroup() {
   const out = $('joinStatus');
+  let b, from;
   try {
-    const raw = $('joinCode').value.trim().replace(/^LBGROUP:/, '');
-    const b = upgrade(JSON.parse(decodeURIComponent(escape(atob(raw)))));
+    const m = $('joinCode').value.match(/LBGROUP:([A-Za-z0-9+/=]+)/);
+    const raw = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
+    b = upgrade(raw);
     if (!b.group) throw new Error('bad');
-    b.id = crypto.randomUUID();
-    b.group.me = -1;
-    state.bookings.push(b);
-    render();
-    $('joinCode').value = '';
-    out.className = 'good';
-    out.textContent = 'Added the group plan. Now choose which person you are in it, then Save.';
+    from = typeof raw.from === 'number' ? raw.from : -1;
+    b.plan = raw.plan || null;
   } catch (e) {
     out.className = 'bad';
-    out.textContent = 'That doesn\'t look like a group code. Ask your friend to click "Copy group code" again.';
+    out.textContent = 'That doesn\'t look like a group invite. Ask your friend to click "Copy invite for friends" again and resend it.';
+    return;
   }
+  b.id = crypto.randomUUID();
+  // # In a group of 2, you're whoever didn't send the invite. In bigger groups, you pick below.
+  b.group.me = (from >= 0 && b.group.members.length === 2) ? 1 - from : -1;
+  // # Joining the same invite again (say, after your friend changed the time) replaces the old copy
+  const old = state.bookings.findIndex(x => x.group && x.plan && x.plan === b.plan);
+  if (old >= 0) { b.id = state.bookings[old].id; if (b.group.me < 0) b.group.me = state.bookings[old].group.me; state.bookings[old] = b; }
+  else {
+    // # A brand-new install has one untouched default schedule: the group replaces it
+    const lone = state.bookings.length === 1 && !state.bookings[0].group && JSON.stringify(Object.assign({}, state.bookings[0], { id: 0 })) === JSON.stringify(Object.assign(newBooking(), { id: 0 }));
+    if (lone && !state.saved) state.bookings = [b]; else state.bookings.push(b);
+  }
+  // # Your own schedules on the same days would use up your 2 hours first, so switch them off (you can turn them back on)
+  const turnedOff = [];
+  state.bookings.forEach(x => {
+    if (x === b || x.group || !x.enabled) return;
+    const clash = b.when === 'dates' ? b.dates.some(d => x.when === 'dates' ? x.dates.includes(d) : x.days.includes(new Date(d + 'T12:00:00Z').getUTCDay()))
+      : (x.when === 'dates' ? x.dates.some(d => b.days.includes(new Date(d + 'T12:00:00Z').getUTCDay())) : x.days.some(d => b.days.includes(d)));
+    if (clash) { x.enabled = false; turnedOff.push(x); }
+  });
+  render();
+  $('joinCode').value = '';
+  const sender = from >= 0 ? memName(b.group, from) : 'your friend';
+  if (b.group.me >= 0) {
+    out.className = 'good';
+    out.textContent = 'Joined ' + sender + '\'s group as ' + memName(b.group, b.group.me) + ' (' + turnsText(b.group, b.group.starts[0]) + '). ' +
+      (turnedOff.length ? 'Your own schedule for the same days was switched off so it doesn\'t use up your 2 hours. ' : '') + 'Now click Save.';
+  } else {
+    // # Bigger group: one button per person, so picking yourself is one click
+    out.className = '';
+    out.innerHTML = 'Joined ' + esc(sender) + '\'s group. Which one are you? ' +
+      b.group.members.map((mm, k) => k === from ? '' : `<button class="small" data-pick="${k}">${esc(memName(b.group, k))}</button>`).join(' ');
+    out.onclick = (e) => {
+      const k = e.target.dataset.pick;
+      if (k === undefined) return;
+      b.group.me = Number(k);
+      render();
+      out.onclick = null;
+      out.className = 'good';
+      out.textContent = 'You\'re ' + memName(b.group, b.group.me) + '. Now click Save.';
+    };
+  }
+  const idx = state.bookings.indexOf(b);
+  const card = $('bookings').children[idx];
+  if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 // # ---- Saving ----------------------------------------------------------------------
@@ -248,7 +361,8 @@ function settingsForScript() {
     bookings: state.bookings.map(b => ({
       id: b.id, enabled: b.enabled,
       days: b.when === 'dates' ? [] : b.days, dates: b.when === 'dates' ? b.dates : [],
-      times: [...new Set(b.times)], start: b.times[0], allowOneHour: b.allowOneHour, group: b.group
+      times: [...new Set(b.times)], start: b.times[0], allowOneHour: b.allowOneHour,
+      group: b.group ? { members: b.group.members.map(m => ({ name: m.name.trim(), email: m.email.trim() })), me: b.group.me, starts: [...new Set(b.group.starts)], start: b.group.starts[0] } : null
     }))
   };
 }
@@ -261,14 +375,16 @@ async function save() {
   state.dryRun = $('dryRun').checked;
   state.notifyEmail = $('notifyEmail').value.trim();
   await chrome.storage.local.set({ settings: state });
-  if (state.bookings.some(b => b.group && b.group.me < 0)) {
+  const bad = state.bookings.map(b => b.group && b.enabled ? groupProblem(b.group) : '').find(Boolean);
+  if (bad) {
     st.className = 'bad';
-    st.textContent = 'Saved on this computer. Choose which person you are in the group, then Save again.';
+    st.textContent = 'Saved on this computer, but not sent yet. Group plan: ' + bad;
     return;
   }
   try {
     const reply = await callScript('settings', { settings: settingsForScript() });
-    await chrome.storage.local.set({ lastStatus: reply });
+    state.saved = true;
+    await chrome.storage.local.set({ lastStatus: reply, settings: state });
     const next = reply.upcoming && reply.upcoming[0];
     st.className = 'good';
     st.textContent = 'Saved. ' + (reply.dryRun ? 'Practice mode is ON (nothing is really booked). ' : 'LIVE: rooms will really be booked. ') +
@@ -303,11 +419,14 @@ function upgrade(b) {
   const ok = (t) => /^\d{2}:00$/.test(t || '') && Number(t.slice(0, 2)) + HOURS <= 24;
   let times = (Array.isArray(b.times) ? b.times : [b.start]).filter(ok);
   if (!times.length) times = ['20:00'];
-  const group = b.group && Array.isArray(b.group.members)
-    ? { members: b.group.members, me: typeof b.group.me === 'number' ? b.group.me : -1, start: b.group.start || '06:00' } : null;
+  const g = b.group;
+  const group = g && Array.isArray(g.members)
+    ? { members: g.members.map(m => ({ name: String(m.name || ''), email: String(m.email || '') })), me: typeof g.me === 'number' ? g.me : -1,
+        starts: (Array.isArray(g.starts) && g.starts.length ? g.starts : [g.start || '18:00']).filter(t => /^\d{2}:00$/.test(t)) } : null;
+  if (group) { if (!group.starts.length) group.starts = ['18:00']; fitStarts(group); }
   const dates = Array.isArray(b.dates) ? b.dates : [];
   return {
-    id: b.id || crypto.randomUUID(), enabled: b.enabled !== false,
+    id: b.id || crypto.randomUUID(), plan: b.plan || null, enabled: b.enabled !== false,
     when: b.when || (dates.length ? 'dates' : 'weekly'),
     days: Array.isArray(b.days) ? b.days : [], dates: dates, times: times, allowOneHour: b.allowOneHour !== false, group: group
   };

@@ -138,5 +138,23 @@ One entry per step from `docs/plan.md`. Each says what was built and how to chec
 - Each floor's room list is fetched at most once per round, so all choices are checked from the same lists. Still at most 10 requests in total.
 - If you already have 1 hour that day, only 1-hour choices are tried (the 2-hour daily limit). A search later in the day skips times that start within 10 minutes.
 - The result email says when your first choice wasn't free.
-- Group bookings are unchanged (one fixed 2-hour turn each).
 - Tests: 70 pass. The settings page was checked in Chromium, starting from 0.4 settings.
+
+### Also in 0.5.0 (same version number, at the user's request): easier booking with friends, and popup extras
+
+- **Group defaults to 2 people** (you and one friend), you go first, starting at your first-choice time.
+- **Backup start times for a group** (Plan A, Backup B, ...). Each person's own turn follows from the start time and their place in the order.
+- **Same room, more reliably.** Each script now looks three times, through every start time and both floors:
+  1. the room a friend already booked that day (from their calendar invite, which now also tells which plan they booked),
+  2. a room where *everyone's* turns are free,
+  3. any room where just your own turn is free, so you still get a room.
+  This means a whole-group room on the 5th floor now beats a 4th-floor room that only fits your turn.
+- **Invite instead of a bare code.** "Copy invite for friends" copies a ready-to-text message with steps plus the code. "Join a friend's group" accepts the whole message.
+- **No more "choose yourself" in a 2-person group.** Joining puts you in the other turn automatically. Bigger groups get one button per name.
+- **Joining on a fresh install replaces the default schedule.** Joining also switches off your own schedules on the same days, so they can't use up your 2 hours first. Joining the same invite again replaces the old copy.
+- **Save checks the group first**: missing names, duplicate names, or not choosing yourself.
+- **Calendar notes** list the plan that was actually booked (for example, the backup start time).
+- **Popup:** a **Search now** button (looks again today; handy when a room may have been cancelled) and **Your rooms** (what's actually booked, soonest first).
+- New script message `searchNow`; `status` now includes `bookedList`.
+- Tests: 78 pass (new: backup plan picked so both turns fit in one room, fallback to own turn, friend's backup plan followed, `searchNow`, `bookedList`). Both friends' settings pages and the popup were checked in Chromium.
+- New guide for the friend: `FRIEND-GUIDE.md`.

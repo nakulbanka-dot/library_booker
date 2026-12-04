@@ -90,7 +90,7 @@ const ctx = {
   },
   MailApp: { sendEmail: (to, subject, body) => mails.push({ to, subject, body }) },
   CalendarApp: { getDefaultCalendar: () => ({
-    createEvent: (title, s, e, o) => { const ev = { title, s, e, o: o || {}, getTitle: () => title, addPopupReminder: m => { ev.reminder = m; } }; events.push(ev); return ev; },
+    createEvent: (title, s, e, o) => { const ev = { title, s, e, o: o || {}, getTitle: () => title, getStartTime: () => s, addPopupReminder: m => { ev.reminder = m; } }; events.push(ev); return ev; },
     getEvents: (from, to) => events.filter(ev => ev.s >= from && ev.s < to)
   }) },
   Session: { getScriptTimeZone: () => 'America/Los_Angeles', getEffectiveUser: () => ({ getEmail: () => 'me@example.edu' }) },
@@ -152,6 +152,9 @@ check('session saved and checked', r.received === true && r.loggedIn === true, r
 check('other websites\' cookies dropped', !JSON.parse(store.COOKIES)['evil.com']);
 check('rotated cookie saved', JSON.parse(store.COOKIES)['berkeley.libcal.com'].lc_session === 'rotated');
 check('no secret in status', !JSON.stringify(post({ pass: PASS, type: 'status' })).includes('rotated'));
+const alarmsBefore = triggers.filter(t => t.fn === 'releaseTrigger').length;
+r = post({ pass: PASS, type: 'searchNow' });
+check('"Search today now" answers and does not pile up alarms', r.searching === true && triggers.filter(t => t.fn === 'releaseTrigger').length === alarmsBefore, r);
 
 // # ---- Logged out --------------------------------------------------------------------
 reset(); useSettings([solo]); scenario.loggedIn = false;
@@ -257,17 +260,39 @@ check('an old alarm for a date that has not opened is dropped quietly', requests
 reset(); useSettings([group], { dryRun: false });
 scenario.taken = { '62878@12:00': true };   // # Egret's 12-2 PM is taken, so the whole 6 AM-2 PM plan doesn't fit there
 G.runRelease_({ bookingId: 'grp', date: D, releaseAt: Date.now() });
-check('group books my own turn (8-10 AM) on the 4th floor', reqs(/booking\/add/)[0].payload['add[start]'] === D + ' 08:00' && results()[0].room === 'Egret', results()[0]);
+check('group books my own turn (8-10 AM) in the room where the whole plan fits (Hemlock, 5th floor)', reqs(/booking\/add/)[0].payload['add[start]'] === D + ' 08:00' && results()[0].room === 'Hemlock', results()[0]);
 const ev = events[0];
-check('event titled with my turn', ev.title === 'Study room: Egret (Alex\'s turn)', ev.title);
+check('event titled with my turn', ev.title === 'Study room: Hemlock (Alex\'s turn)', ev.title);
 check('invites the other 3, not me', ev.o.guests === 'n@x.edu,b@x.edu,c@x.edu' && ev.o.sendInvites === true, ev.o);
 check('event notes list everyone\'s turn', /6:00 AM to 8:00 AM: Nakul/.test(ev.o.description) && /12:00 PM to 2:00 PM: Cy/.test(ev.o.description));
 reset(); useSettings([group], { dryRun: false });
 ctx.CalendarApp.getDefaultCalendar().createEvent('Study room: Hemlock (Nakul\'s turn)', G.laDate_(D, '06:00'), G.laDate_(D, '08:00'), {});
 scenario.taken = { '62878@08:00': true };   // # Egret is taken at my turn
-check('reads the room a friend booked from the calendar', G.groupRoomHint_(G.cleanSettings_({ bookings: [group] }).bookings[0], D) === 'Hemlock');
+const hintNow = G.groupRoomHint_(G.cleanSettings_({ bookings: [group] }).bookings[0], D);
+check('reads the room a friend booked from the calendar, and which plan', hintNow.room === 'Hemlock' && hintNow.groupStart === '06:00', hintNow);
 G.runRelease_({ bookingId: 'grp', date: D, releaseAt: Date.now() });
 check('joins the friend\'s room (Hemlock) on the 5th floor', results()[0].room === 'Hemlock', results()[0]);
+
+// # Two friends with backup start times: the whole plan must land in one room if possible
+const pair = { id: 'pair', dates: [], days: [0, 1, 2, 3, 4, 5, 6],
+  group: { members: [{ name: 'Nakul', email: 'n@x.edu' }, { name: 'Catherine', email: 'c@x.edu' }], me: 1, starts: ['18:00', '16:00'] } };
+c = G.cleanSettings_({ bookings: [pair] }).bookings[0];
+check('pair: my turns are 8 PM (plan 1) and 6 PM (backup plan)', c.times.join() === '20:00,18:00' && c.group.starts.join() === '18:00,16:00' && c.group.start === '18:00', c);
+reset(); useSettings([pair], { dryRun: false });
+scenario.taken = { '62878@21:00': true, '62886@19:00': true, '62887@19:00': true };   // # no room has 6-10 PM free, Egret has 4-8 PM
+G.runRelease_({ bookingId: 'pair', date: D, releaseAt: Date.now() });
+check('pair: picks the backup plan where both turns fit in one room (Egret 6-8 PM for me)', reqs(/booking\/add/)[0].payload['add[start]'] === D + ' 18:00' && results()[0].room === 'Egret', results()[0]);
+check('pair: calendar notes show the plan actually booked', /4:00 PM to 6:00 PM: Nakul/.test(events[0].o.description) && /6:00 PM to 8:00 PM: Catherine/.test(events[0].o.description), events[0].o.description);
+reset(); useSettings([pair], { dryRun: false });
+scenario.taken = { '62878@18:00': true, '62886@18:00': true, '62887@16:00': true };   // # no room fits either whole plan
+G.runRelease_({ bookingId: 'pair', date: D, releaseAt: Date.now() });
+check('pair: if no room fits everyone, still books my first-choice turn', reqs(/booking\/add/)[0].payload['add[start]'] === D + ' 20:00', results()[0]);
+reset(); useSettings([pair], { dryRun: false });
+ctx.CalendarApp.getDefaultCalendar().createEvent('Study room: Ironwood (Nakul\'s turn)', G.laDate_(D, '16:00'), G.laDate_(D, '18:00'), {});
+G.runRelease_({ bookingId: 'pair', date: D, releaseAt: Date.now() });
+check('pair: friend already booked the backup plan in Ironwood, so I book Ironwood 6-8 PM', results()[0].room === 'Ironwood' && reqs(/booking\/add/)[0].payload['add[start]'] === D + ' 18:00', results()[0]);
+check('status lists the room coming up', G.status_().bookedList.some(x => x.room === 'Ironwood' && x.time === '6:00 PM to 8:00 PM'), G.status_().bookedList);
+check('group code with too-late start is refused', (() => { try { G.cleanSettings_({ bookings: [Object.assign({}, pair, { group: Object.assign({}, pair.group, { starts: ['21:00'] }) })] }); return false; } catch (e) { return /past midnight/.test(e.message); } })());
 
 // # ---- Planner --------------------------------------------------------------------
 reset();

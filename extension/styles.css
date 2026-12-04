@@ -17,7 +17,7 @@ p { margin: 4px 0; }
 .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin: 12px 0; }
 label { display: block; margin: 8px 0 3px; font-weight: 600; font-size: 13px; }
 label.inline { display: inline-flex; align-items: center; gap: 4px; margin: 4px 10px 4px 0; font-weight: 400; }
-input[type=text], input[type=url], input[type=number], input[type=email], select {
+input[type=text], input[type=url], input[type=number], input[type=email], select, textarea {
   width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit;
 }
 input[type=number] { width: 90px; }

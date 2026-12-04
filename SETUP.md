@@ -49,7 +49,7 @@ There are two parts, and each person sets up their own copy:
    - **1-hour backup:** if no 2-hour slot is free at any of your times, it books 1 hour instead (5 to 6, then 6 to 7, and so on). Untick it if you only want 2 hours.
    - Rooms are automatic: any Moffitt 4-person room. At 12:00 AM on the day (when the 4th floor opens) it goes through your times in order, and for each one checks every 4th floor room, then every 5th floor room. The 8-person rooms are never booked.
 
-   **Booking with friends:** tick **Book with friends**, type everyone's name and Berkeley email in turn order, choose yourself under **I am**, and choose when the first turn starts. Each person gets 2 hours, back to back. Click **Copy group code for friends** and send it to them. Each friend sets up their own script and extension (Parts A and B), then opens Settings > **Join a friend's group**, pastes the code, chooses themselves, and clicks Save.
+   **Booking with friends:** see [FRIEND-GUIDE.md](FRIEND-GUIDE.md). In short: tick **Book with friends**, type your name and your friend's (with Berkeley emails), pick when the first turn starts, click **Save**, then **Copy invite for friends** and text it to them. Your friend does Parts A and B, then pastes the whole message under **Join a friend's group** and clicks **Join** and **Save**.
 4. Click **Save**. It plans again right away: if today's slot is still ahead, it searches today within a minute and emails you; tomorrow gets an alarm for midnight.
 
 ## Part D: Test it (in the script editor)

@@ -50,10 +50,10 @@
     </div>
     <div id="bookings"></div>
     <button id="addBooking">+ Add a schedule for other days</button>
-    <details style="margin-top:12px">
-      <summary>Join a friend's group</summary>
-      <p class="muted">Paste the group code your friend copied from their settings page.</p>
-      <div class="row"><input id="joinCode" type="text" class="grow" placeholder="LBGROUP:..."><button id="joinBtn">Join</button></div>
+    <details style="margin-top:12px" open>
+      <summary><b>Join a friend's group</b></summary>
+      <p class="muted">Got an invite from a friend? Paste their whole message here (the code inside it is enough too) and click Join. You'll be put in the right turn automatically.</p>
+      <div class="row"><textarea id="joinCode" class="grow" rows="2" placeholder="Paste your friend's invite here"></textarea><button id="joinBtn">Join</button></div>
       <p id="joinStatus" class="muted"></p>
     </details>
   </div>

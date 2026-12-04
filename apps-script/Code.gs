@@ -159,11 +159,17 @@ function cleanSettings_(s) {
       if (members.some(m => m.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m.email))) throw new Error(name + ': one of the group emails looks wrong');
       const me = Number(g.me);
       if (!(me >= 0 && me < members.length)) throw new Error(name + ': choose which group member you are');
-      if (!hm.test(g.start || '')) throw new Error(name + ': group start time must look like 06:00');
-      if (Number(g.start.slice(0, 2)) + BOOKING_HOURS * members.length > 24) throw new Error(name + ': the group plan can\'t run past midnight');
-      group = { members: members, me: me, blockHours: BOOKING_HOURS, start: g.start };
-      start = addHoursHm_(g.start, me * BOOKING_HOURS);
-      times = [start];
+      // # The group's start times, in order of preference (the 1st is tried first, the rest are backups)
+      let starts = (Array.isArray(g.starts) && g.starts.length ? g.starts : [g.start]).map(String);
+      starts.forEach(t => {
+        if (!hm.test(t)) throw new Error(name + ': group start time must look like 06:00');
+        if (Number(t.slice(0, 2)) + BOOKING_HOURS * members.length > 24) throw new Error(name + ': the group plan starting ' + niceTime_(t) + ' can\'t run past midnight');
+      });
+      starts = starts.filter((t, k) => starts.indexOf(t) === k).slice(0, MAX_TIMES);
+      group = { members: members, me: me, blockHours: BOOKING_HOURS, start: starts[0], starts: starts };
+      // # My own turn for each start time: person 1 goes first, person 2 next, and so on
+      times = starts.map(t => addHoursHm_(t, me * BOOKING_HOURS));
+      start = times[0];
     } else {
       // # Your times, in order of preference (older settings had just one "start")
       times = (Array.isArray(b.times) && b.times.length ? b.times : [b.start]).map(String);
@@ -195,10 +201,15 @@ function cleanSettings_(s) {
 // # notBefore ('HH:mm', or null) drops choices that start too soon (for a search later in the day).
 function choices_(b, maxHours, notBefore) {
   const out = [];
-  const add = (start, hours) => {
+  const add = (start, hours, groupStart) => {
     if (hours > maxHours || (notBefore && start < notBefore)) return;
-    if (!out.some(c => c.start === start && c.hours === hours)) out.push({ start: start, hours: hours });
+    if (!out.some(c => c.start === start && c.hours === hours)) out.push(groupStart ? { start: start, hours: hours, groupStart: groupStart } : { start: start, hours: hours });
   };
+  // # A group: my turn for each of the group's start times, in the group's order (always 2 hours)
+  if (b.group) {
+    (b.group.starts || [b.group.start]).forEach(gs => add(addHoursHm_(gs, b.group.me * b.group.blockHours), b.hours, gs));
+    return out;
+  }
   const times = b.times && b.times.length ? b.times : [b.start];
   times.forEach(t => add(t, b.hours));
   if (b.allowOneHour) times.forEach(t => { add(t, 1); add(addHoursHm_(t, 1), 1); });
@@ -208,9 +219,9 @@ function choices_(b, maxHours, notBefore) {
 function slotName_(c) { return niceTime_(c.start) + ' to ' + niceTime_(addHoursHm_(c.start, c.hours)); }
 
 // # The whole group's time window for a date (or null for a solo booking)
-function groupWindow_(b) {
+function groupWindow_(b, groupStart) {
   if (!b.group) return null;
-  return { start: b.group.start, hours: b.group.blockHours * b.group.members.length };
+  return { start: groupStart || b.group.start, hours: b.group.blockHours * b.group.members.length };
 }
 
 // # Shortcuts used by the test functions
@@ -447,8 +458,10 @@ function isFree_(slot) { return !slot.className; }
 // # Pick the room to book on this page. For a group, prefer a room where the WHOLE group window
 // # is free, so everyone's turn lands in the same room. Every friend's script sees the same grid
 // # at the same release second, so they all pick the same room without talking to each other.
-function pickRoom_(b, src, slots, dateYmd, skipRooms, hintRoom, start, hours) {
-  start = start || b.start; hours = hours || b.hours;
+// # opt.groupStart: which of the group's start times this is. opt.mode: 'hint' = only the room a
+// # friend already booked; 'whole' = that, or a room where everyone's turns are free; else any room.
+function pickRoom_(b, src, slots, dateYmd, skipRooms, hint, start, hours, opt) {
+  start = start || b.start; hours = hours || b.hours; opt = opt || {};
   const free = {};   // # eid -> set of free start times 'HH:mm'
   let opened = false;
   slots.forEach(s => {
@@ -463,11 +476,14 @@ function pickRoom_(b, src, slots, dateYmd, skipRooms, hintRoom, start, hours) {
     return true;
   };
   const rooms = src.rooms.filter(r => skipRooms.indexOf(r.eid) < 0);
-  const win = groupWindow_(b);
+  const win = groupWindow_(b, opt.groupStart);
+  // # The friend's room only counts for the plan they booked (same start time)
+  const hintRoom = hint && (!hint.groupStart || !opt.groupStart || hint.groupStart === opt.groupStart) ? hint.room : null;
   // # 1st choice: the room a friend already booked for this group (read from your calendar invites)
   // # 2nd choice: a room where the whole group window is free. 3rd: any room where your turn is free.
   const pick = (hintRoom && rooms.find(r => r.name === hintRoom && allFree(r.eid, start, hours))) ||
-    (win && rooms.find(r => allFree(r.eid, win.start, win.hours))) || rooms.find(r => allFree(r.eid, start, hours));
+    (opt.mode === 'hint' ? null : win && rooms.find(r => allFree(r.eid, win.start, win.hours))) ||
+    (opt.mode === 'hint' || opt.mode === 'whole' ? null : rooms.find(r => allFree(r.eid, start, hours)));
   if (!pick) return { opened: true, room: null };
   return { opened: true, room: pick, slot: free[pick.eid][start], wholeWindow: !!(win && allFree(pick.eid, win.start, win.hours)) };
 }
@@ -682,6 +698,12 @@ function runRelease_(job) {
   // #    At most 10 room-list requests in total, about 300 ms apart.
   let requestsLeft = job.catchUp ? CATCHUP_TRIES : MAX_TRIES;
   const hint = groupRoomHint_(b, job.date);
+  // # A friend already booked a plan that day: try that plan's start time first
+  if (hint && hint.groupStart) choices.sort((x, y) => (y.groupStart === hint.groupStart) - (x.groupStart === hint.groupStart));
+  // # A group looks three times, each time through every start time and both floors:
+  // #   1. the room a friend already booked that day, 2. a room where EVERYONE's turns are free,
+  // #   3. any room where just my turn is free (so I still get a room if we can't all share one).
+  const passes = b.group ? ['hint', 'whole', 'any'] : ['any'];
   const skip = MOFFITT_ROOMS.map(() => []);   // # rooms that turned out to be taken, per floor
   let lastDetail = 'The 4th floor had not opened yet.';
   for (let round = 1; requestsLeft > 0; round++) {
@@ -704,22 +726,26 @@ function runRelease_(job) {
         continue;
       }
       let found = null;
-      for (let ci = 0; ci < choices.length && !found; ci++) {
-        for (let fi = 0; fi < MOFFITT_ROOMS.length && !found; fi++) {
-          const pick = pickRoom_(b, MOFFITT_ROOMS[fi], grid(fi), job.date, skip[fi], hint, choices[ci].start, choices[ci].hours);
-          if (pick.room) found = { choice: choices[ci], rank: ci, fi: fi, pick: pick };
+      passes.forEach(mode => {
+        for (let ci = 0; ci < choices.length && !found; ci++) {
+          for (let fi = 0; fi < MOFFITT_ROOMS.length && !found; fi++) {
+            const pick = pickRoom_(b, MOFFITT_ROOMS[fi], grid(fi), job.date, skip[fi], hint, choices[ci].start, choices[ci].hours, { groupStart: choices[ci].groupStart, mode: mode });
+            if (pick.room) found = { choice: choices[ci], rank: ci, fi: fi, pick: pick };
+          }
         }
-      }
+      });
       if (!found) {
         return finish({ status: 'missed', detail: 'No 4-person room on the 4th or 5th floor was free at any of your times (' +
           choices.map(slotName_).join('; ') + ').' });
       }
       const src = MOFFITT_ROOMS[found.fi], c = found.choice, room = found.pick.room;
       const why = found.rank === 0 ? '' : ' Your first choice (' + slotName_(choices[0]) + ') was not free.';
+      // # For a group, the calendar notes show the plan for the start time that was actually booked
+      const bb = b.group ? Object.assign({}, b, { group: Object.assign({}, b.group, { start: c.groupStart || b.group.start }) }) : b;
       if (dry) return finish({ status: 'dry run', page: src.name, room: room.name, time: slotName_(c), detail: 'Would have booked ' + room.name + ' (' + src.name + ') ' + slotName_(c) + '.' + why + (b.group ? (found.pick.wholeWindow ? ' The whole group plan is free in that room.' : ' The whole group plan is NOT free in one room.') : '') + ' (round ' + round + ', ' + lateMs + ' ms after start). Nothing was booked.' });
       const r = bookSlot_(b, src, room, found.pick.slot, job.date, jar, c.hours);
       Logger.log('Round ' + round + ' (' + lateMs + ' ms after start): ' + src.name + ', ' + room.name + ', ' + slotName_(c) + ' -> ' + r.status);
-      if (r.status === 'booked') { saveJar_(jar); return afterBooking_(b, src, room, r, Object.assign(base, { page: src.name, time: slotName_(c) }), why); }
+      if (r.status === 'booked') { saveJar_(jar); return afterBooking_(bb, src, room, r, Object.assign(base, { page: src.name, time: slotName_(c) }), why); }
       if (r.status === 'loggedOut') { checkSession_(jar, src.pagePath); return finish({ status: 'missed', detail: 'Your LibCal login expired at the last moment.' }); }
       if (r.status === 'limit') return finish({ status: 'missed', detail: r.detail });
       if (r.status === 'taken') skip[found.fi].push(room.eid);   // # someone beat us to it: look again
@@ -773,15 +799,20 @@ function afterBooking_(b, src, room, r, base, note) {
 }
 
 // # For a group: did a friend already book a room for this date? Their invite is on your calendar,
-// # titled "Study room: <room> (<name>'s turn)". Returns that room's name, or null.
+// # titled "Study room: <room> (<name>'s turn)". Returns { room, groupStart } or null.
+// # groupStart is worked out from when the friend's turn starts (person 2 starts 2 hours after the plan).
 function groupRoomHint_(b, dateYmd) {
   if (!b.group) return null;
   try {
-    const others = b.group.members.filter((m, i) => i !== b.group.me).map(m => m.name);
+    const names = b.group.members.map(m => m.name);
     const events = CalendarApp.getDefaultCalendar().getEvents(laDate_(dateYmd, '00:00'), laDate_(addDaysYmd_(dateYmd, 1), '00:00'));
     for (let i = 0; i < events.length; i++) {
       const m = events[i].getTitle().match(/^Study room: (.+) \((.+)'s turn\)$/);
-      if (m && others.indexOf(m[2]) >= 0) return m[1];
+      const k = m ? names.indexOf(m[2]) : -1;
+      if (k < 0 || k === b.group.me) continue;
+      let groupStart = null;
+      try { groupStart = addHoursHm_(fmt_(events[i].getStartTime(), 'HH:mm'), -k * b.group.blockHours); } catch (e) {}
+      return { room: m[1], groupStart: groupStart };
     }
   } catch (e) { Logger.log('Could not read the calendar for a group hint: ' + e.message); }
   return null;
@@ -903,6 +934,12 @@ function doPost(e) {
       return json_(Object.assign({ saved: true }, status_()));
     }
     if (msg.type === 'status') return json_(status_());
+    if (msg.type === 'searchNow') {
+      // # The popup's "Search today now" button: look again for anything still ahead today or
+      // # tomorrow (a cancelled room can free up). You get an email with the result.
+      planner({ loud: true });
+      return json_(Object.assign({ searching: true }, status_()));
+    }
     return json_({ ok: false, error: 'Unknown message type' });
   } catch (err) {
     return json_({ ok: false, error: String(err.message || err) });
@@ -949,6 +986,13 @@ function status_() {
         return { booking: b ? b.label : '?', page: 'Moffitt 4th floor, then 5th floor', date: j.date, releaseAt: when(j.releaseAt) };
       }),
     booked: getJson_('BOOKED', {}),
+    // # Rooms you have coming up (today and later), soonest first
+    bookedList: (() => {
+      const all = getJson_('BOOKED', {}), today = fmt_(new Date(), 'yyyy-MM-dd');
+      return Object.keys(all).map(k => all[k]).filter(x => x && x.start && x.start.slice(0, 10) >= today)
+        .sort((x, y) => x.start < y.start ? -1 : 1)
+        .map(x => ({ date: x.start.slice(0, 10), room: x.room, page: x.page, time: niceTime_(x.start.slice(11, 16)) + ' to ' + niceTime_(x.end.slice(11, 16)) }));
+    })(),
     results: getJson_('RESULTS', []).slice(0, 10),
   };
 }
