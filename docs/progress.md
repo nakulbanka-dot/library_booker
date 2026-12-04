@@ -110,3 +110,22 @@ One entry per step from `docs/plan.md`. Each says what was built and how to chec
 - **Fix:** every LibCal form (grid, add to cart, submit times) is now encoded by the script itself into the exact text a browser sends, with `Content-Type: application/x-www-form-urlencoded; charset=UTF-8`, instead of leaving the encoding to Apps Script. That exact text was sent to LibCal from this session and got slots back.
 - **Tests:** 62 pass. The fake LibCal now reads the form the way LibCal does and answers 400 "Invalid Date." when the dates are missing.
 - **To test:** paste Code.gs 0.3.1, save, run `testFindSlots`. It must list slots for both pages. Then run `setup`.
+
+## Version 0.4.0: 4th floor first, then 5th floor, and a simpler settings page
+
+**How it books now** (rooms are fixed in `MOFFITT_ROOMS` at the top of `Code.gs`):
+1. At 12:00 AM on the day, the 4th floor's 4-person rooms open. The script is waiting and searches them all.
+2. If none of them has your 2 hours free, it searches the 5th floor's 4-person rooms straight away (they open earlier, so they're already open) and books one of those.
+3. The 8-person Van Houten rooms aren't on the list, so they are never booked. Any free room on a floor is fine; there is no room preference.
+- At most 10 tries in total across both floors, about 300 ms apart.
+- Every booking is 2 hours.
+- Clicking Save in the extension (or running `setup`) clears old alarms and plans again right away. If today's slot is still ahead, it searches today within a minute and emails the result. Tomorrow gets an alarm for 4 minutes before midnight.
+- The release-time finder was removed. A finder alarm left by an older version switches itself off.
+
+**Settings page:** no room lists, page lists, or release settings. Each booking is just: days (every week on, or certain dates), and a 2-hour time slot. "Book with friends" is optional.
+
+**Note on the 5th floor:** it opens 8 days ahead at midnight (seen on Dec 2, when Dec 10 appeared at 12:00 AM), so it is always open by the time the 4th floor opens.
+
+- Includes the 0.3.1 fix: LibCal forms are encoded by the script itself, which stops the HTTP 400.
+
+**Tests:** 56 practice tests pass. The settings page was checked in Chromium, starting from 0.2 settings.

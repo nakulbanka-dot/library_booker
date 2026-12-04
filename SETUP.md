@@ -43,14 +43,13 @@ There are two parts, and each person sets up their own copy:
 
 1. Go to **https://berkeley.libcal.com** and log in with CalNet and Duo (for example, start a booking so it asks you to log in, then stop before submitting).
 2. Click the Library Booker icon. **LibCal login** should say **Working**. If it says "Not checked yet", click **Sync login now**. (Any Chromium browser works, for example Chrome or Dia.)
-3. Open **Settings** and set up your bookings:
-   - **Where to book:** every Moffitt 4-person room is filled in already (5th floor first, then the 4th floor). Reorder or remove rooms with the arrows and the x.
-   - **When:** every week on some days, or **specific dates** (use "Add range" for Dec 7 to Dec 11).
-   - **Start time and length:** for example 2:00 PM, 2 hours.
-   - Leave **Practice mode** ticked for now.
+3. Open **Settings**. Under **2. When to book**, choose:
+   - **Days:** every week on some days, or **only on certain dates** (use "Add range" for Dec 7 to Dec 11).
+   - **Time:** the 2-hour slot you want, for example 8:00 PM to 10:00 PM.
+   - Rooms are automatic: any Moffitt 4-person room. At 12:00 AM on the day it searches the 4th floor (which opens then); if none is free for your 2 hours, it books a 5th floor room. The 8-person rooms are never booked.
 
-   **Booking with friends (for example 8 hours, 4 people x 2 hours):** tick **Group booking**, type everyone's name and Berkeley email in turn order, choose yourself under **I am**, and set when the group starts. Click **Copy group code for friends** and send it to them. Each friend sets up their own script and extension (Parts A and B), then opens Settings > **Join a friend's group**, pastes the code, chooses themselves, and clicks Save. Each person books only their own turn from their own account. Everyone's calendar gets an invite for each turn. Each person picks up the key for their own turn with their own Cal 1 Card.
-4. Click **Save**. It shows the next scheduled run.
+   **Booking with friends:** tick **Book with friends**, type everyone's name and Berkeley email in turn order, choose yourself under **I am**, and choose when the first turn starts. Each person gets 2 hours, back to back. Click **Copy group code for friends** and send it to them. Each friend sets up their own script and extension (Parts A and B), then opens Settings > **Join a friend's group**, pastes the code, chooses themselves, and clicks Save.
+4. Click **Save**. It plans again right away: if today's slot is still ahead, it searches today within a minute and emails you; tomorrow gets an alarm for midnight.
 
 ## Part D: Test it (in the script editor)
 
@@ -58,9 +57,8 @@ Choose each function in the drop-down and click **Run**. Results appear in the E
 
 1. **testLogin**: should say "LOGGED IN". This proves your login works from Google's servers.
 2. **testCalendarAndEmail**: adds a test event for tomorrow at noon (delete it) and emails you.
-3. **testFindSlots**: lists free slots in your rooms. *If this fails, the free-slots request still needs one short DevTools recording to fix (see docs/progress.md).*
-4. **testDryRunNow**: runs a full practice booking right now and emails you which room it would have booked.
-5. **startReleaseFinder**: checks LibCal once an hour for 25 hours, then emails you when new slots appear. Update "When do rooms open" in the extension to match.
+3. **testFindSlots**: lists which 4-person rooms on each floor have your 2 hours free today.
+4. **testDryRunNow**: runs the whole search for today as practice and emails you which room it would have booked.
 
 ## Part E: Go live
 
@@ -81,4 +79,4 @@ From then on, each night it books your room and adds it to your Google Calendar 
 - **Claim your room** within 15 minutes of the start, or LibCal releases it. The Calendar reminder fires 20 minutes before.
 - **Cancel** a booking with the link in LibCal's confirmation email.
 - **Duplicate calendar events?** Gmail can also add LibCal's emailed bookings to your calendar on its own. If you see two events, turn off "Events from Gmail" in Google Calendar settings, or just ignore the extra one.
-- **Moffitt's limit** is 2 hours per person per day. The script won't book past your "max hours per day".
+- **Moffitt's limit** is 2 hours per person per day, so every booking is 2 hours and the script books at most one per day.

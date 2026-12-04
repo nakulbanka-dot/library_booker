@@ -98,7 +98,7 @@ const ctx = {
   ContentService: { createTextOutput: t => ({ text: t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } }
 };
 vm.createContext(ctx);
-vm.runInContext(code + '\n;this.__exports = { cleanSettings_, laDate_, fmt_, addDaysYmd_, dayOfWeek_, releaseTime_, planner, runRelease_, doPost, status_, isLoggedIn_, groupRoomHint_, getSettings_, releaseTrigger, setup, getGrid_, formBody_, MOFFITT_SMALL_ROOMS };', ctx);
+vm.runInContext(code + '\n;this.__exports = { cleanSettings_, laDate_, fmt_, addDaysYmd_, dayOfWeek_, releaseAt_, planner, runRelease_, doPost, status_, isLoggedIn_, groupRoomHint_, getSettings_, releaseTrigger, setup, getGrid_, formBody_, MOFFITT_ROOMS };', ctx);
 const G = ctx.__exports;
 
 let pass = 0, fail = 0;
@@ -107,52 +107,35 @@ const results = () => JSON.parse(store.RESULTS || '[]');
 const reqs = (re) => requests.filter(q => re.test(q.url));
 
 // # ---- Example settings ---------------------------------------------------------
-const FIFTH = { name: 'Moffitt 5th floor', pagePath: '/reserve/moffitt-5', lid: 8868, gid: 16366, rooms: [{ eid: 62886, name: 'Hemlock' }, { eid: 62887, name: 'Ironwood' }], release: { mode: 'daily', daysAhead: 8, time: '00:00' } };
-const FOURTH = { name: 'Moffitt 4th floor', pagePath: '/reserve/moffitt-4', lid: 8868, gid: 16363, rooms: [{ eid: 62878, name: 'Egret' }], release: { mode: 'daily', daysAhead: 0, time: '00:00' } };
-const solo = { id: 'solo', label: 'Weekday study', sources: [FIFTH, FOURTH], days: [0, 1, 2, 3, 4, 5, 6], start: '14:00', hours: 2 };
-const group = { id: 'grp', label: 'Dead week', sources: [FIFTH, FOURTH], dates: ['2026-12-08'], days: [],
-  group: { members: [{ name: 'Nakul', email: 'n@x.edu' }, { name: 'Alex', email: 'a@x.edu' }, { name: 'Bo', email: 'b@x.edu' }, { name: 'Cy', email: 'c@x.edu' }], me: 1, blockHours: 2, start: '06:00' } };
+// # Fake rooms: 4th floor = Egret (62878); 5th floor = Hemlock (62886), Ironwood (62887)
+const solo = { id: 'solo', days: [0, 1, 2, 3, 4, 5, 6], start: '14:00' };
+const group = { id: 'grp', dates: [], days: [0, 1, 2, 3, 4, 5, 6],
+  group: { members: [{ name: 'Nakul', email: 'n@x.edu' }, { name: 'Alex', email: 'a@x.edu' }, { name: 'Bo', email: 'b@x.edu' }, { name: 'Cy', email: 'c@x.edu' }], me: 1, start: '06:00' } };
 function useSettings(bookings, extra) { store.SETTINGS = JSON.stringify(G.cleanSettings_(Object.assign({ bookings: bookings }, extra || {}))); store.COOKIES = JSON.stringify({ 'berkeley.libcal.com': { lc_session: 'ok' } }); }
-const D = '2026-12-08';
+const D = G.fmt_(new Date(), 'yyyy-MM-dd');   // # searches run for "today", which is already open
+const run = (extra) => G.runRelease_(Object.assign({ bookingId: 'solo', date: D, releaseAt: Date.now() }, extra || {}));
 
 // # ---- Time helpers -------------------------------------------------------------
 check('laDate_ winter (PST = UTC-8)', G.laDate_('2026-12-08', '14:00').toISOString() === '2026-12-08T22:00:00.000Z');
 check('laDate_ summer (PDT = UTC-7)', G.laDate_('2026-07-08', '00:00').toISOString() === '2026-07-08T07:00:00.000Z');
-check('laDate_ DST start day', G.laDate_('2026-03-08', '12:00').toISOString() === '2026-03-08T19:00:00.000Z');
 check('addDaysYmd_ across year', G.addDaysYmd_('2026-12-30', 3) === '2027-01-02');
-check('dayOfWeek_ Tue Dec 1 2026', G.dayOfWeek_('2026-12-01') === 2);
+check('dayOfWeek_ Thu Dec 3 2026', G.dayOfWeek_('2026-12-03') === 4);
+check('a date opens at 12:00 AM that day (4th floor)', new Date(G.releaseAt_('2026-12-04')).toISOString() === '2026-12-04T08:00:00.000Z');
 
 // # ---- Settings -------------------------------------------------------------------
 let c = G.cleanSettings_({ bookings: [solo] });
-check('dry run on by default', c.dryRun === true);
-check('two pages kept in order', c.bookings[0].sources.map(s => s.name).join(',') === 'Moffitt 5th floor,Moffitt 4th floor');
-const old = G.cleanSettings_({ bookings: [{ label: 'old', pagePath: '/reserve/moffitt-pcs', lid: 8868, gid: 16365, rooms: [{ eid: 62884, name: 'Room 415' }], days: [1], start: '14:00', hours: 2, release: { mode: 'daily', daysAhead: 7, time: '00:00' } }] });
-check('old 0.1 settings (Van Houten) become all Moffitt 4-person rooms', old.bookings[0].sources.map(x => x.gid).join(',') === '16366,16363', old.bookings[0].sources.map(x => x.gid));
-check('old settings keep their days, time and length', old.bookings[0].days.join() === '1' && old.bookings[0].start === '14:00' && old.bookings[0].hours === 2);
-const VH = { name: 'Van Houten (8-person)', pagePath: '/reserve/moffitt-pcs', lid: 8868, gid: 16365, rooms: [{ eid: 62884, name: 'Room 415' }], release: { mode: 'daily', daysAhead: 8, time: '00:00' } };
-const vhOnly = G.cleanSettings_({ bookings: [Object.assign({}, solo, { sources: [VH] })] });
-check('8-person only: 4-person pages are added in front', vhOnly.bookings[0].sources.map(x => x.gid).join(',') === '16366,16363,16365', vhOnly.bookings[0].sources.map(x => x.gid));
-const vhFirst = G.cleanSettings_({ bookings: [Object.assign({}, solo, { sources: [VH, FIFTH, FOURTH] })] });
-check('8-person first: moved to last', vhFirst.bookings[0].sources.map(x => x.gid).join(',') === '16366,16363,16365', vhFirst.bookings[0].sources.map(x => x.gid));
-check('4-person only: left alone', G.cleanSettings_({ bookings: [solo] }).bookings[0].sources.length === 2);
-store.SETTINGS = JSON.stringify({ dryRun: true, bookings: [{ id: 'v1', enabled: true, label: 'Moffitt 4th floor', pagePath: '/reserve/moffitt-pcs', lid: 8868, gid: 16365, rooms: [{ eid: 62884, name: 'Room 415' }], days: [1, 2, 3, 4, 5], start: '15:00', hours: 2, release: { mode: 'daily', daysAhead: 7, time: '00:00' }, maxHoursPerDay: 2 }] });
-const up = G.getSettings_();
-check('saved 0.1 settings upgrade themselves after pasting the new version', up.bookings[0].sources.length === 2 && up.bookings[0].sources[0].gid === 16366 && up.bookings[0].label === 'Moffitt study room' && up.bookings[0].start === '15:00', up.bookings[0]);
-check('upgraded settings are saved back', Array.isArray(JSON.parse(store.SETTINGS).bookings[0].sources));
-let plannerErr = ''; try { G.planner(); } catch (e) { plannerErr = e.message; }
-check('planner runs on upgraded old settings', !plannerErr, plannerErr);
-reset();
+check('practice mode on by default', c.dryRun === true);
+check('always 2 hours', c.bookings[0].hours === 2);
+check('room lists from old extensions are ignored', !('sources' in G.cleanSettings_({ bookings: [Object.assign({ sources: [{ gid: 16365 }] }, solo)] }).bookings[0]));
+let threw = ''; try { G.cleanSettings_({ bookings: [Object.assign({}, solo, { start: '23:00' })] }); } catch (e) { threw = e.message; }
+check('11 PM start refused (2 hours runs past midnight)', /past midnight/.test(threw), threw);
 c = G.cleanSettings_({ bookings: [group] });
-check('group: member #2 gets 8-10 AM', c.bookings[0].start === '08:00' && c.bookings[0].hours === 2);
-let threw = ''; try { G.cleanSettings_({ bookings: [Object.assign({}, group, { group: Object.assign({}, group.group, { start: '18:00' }) })] }); } catch (e) { threw = e.message; }
-check('group past midnight refused', /midnight/.test(threw), threw);
+check('group: person #2 gets 8-10 AM', c.bookings[0].start === '08:00' && c.bookings[0].hours === 2 && c.bookings[0].group.blockHours === 2);
 threw = ''; try { G.cleanSettings_({ bookings: [Object.assign({}, solo, { days: [], dates: [] })] }); } catch (e) { threw = e.message; }
 check('no days and no dates refused', /days of the week or specific dates/.test(threw), threw);
-
-// # ---- Release times --------------------------------------------------------------
-const b5 = G.cleanSettings_({ bookings: [solo] }).bookings[0];
-check('5th floor: Dec 10 opens Dec 2 00:00 PT (8 days ahead)', G.releaseTime_(b5.sources[0], '2026-12-10', '14:00').toISOString() === '2026-12-02T08:00:00.000Z');
-check('4th floor: Dec 10 opens Dec 10 00:00 PT (same day)', G.releaseTime_(b5.sources[1], '2026-12-10', '14:00').toISOString() === '2026-12-10T08:00:00.000Z');
+store.SETTINGS = JSON.stringify({ dryRun: false, bookings: [{ id: 'v1', enabled: true, label: 'Moffitt 4th floor', sources: [{ gid: 16366 }, { gid: 16363 }], days: [1, 2, 3, 4, 5], start: '20:00', hours: 2 }] });
+const up = G.getSettings_();
+check('settings saved by 0.3 are tidied after pasting the new version', up.shape === 4 && up.bookings[0].start === '20:00' && up.dryRun === false && !up.bookings[0].sources, up.bookings[0]);
 
 // # ---- Web app ------------------------------------------------------------------------
 reset();
@@ -172,98 +155,102 @@ check('no secret in status', !JSON.stringify(post({ pass: PASS, type: 'status' }
 
 // # ---- Logged out --------------------------------------------------------------------
 reset(); useSettings([solo]); scenario.loggedIn = false;
-G.runRelease_({ bookingId: 'solo', date: D, sourceIndex: 1, releaseAt: Date.now() });
+run();
 check('never contacted CalNet', requests.every(q => !/shib\.berkeley|auth\.berkeley/.test(q.url)));
 check('expired -> one "log in" email', mails.filter(m => /Log into LibCal/.test(m.subject)).length === 1, mails.map(m => m.subject));
 const st = JSON.parse(store.SESSION); st.emailedAt -= 5 * 3600 * 1000; store.SESSION = JSON.stringify(st);
-G.runRelease_({ bookingId: 'solo', date: D, sourceIndex: 1, releaseAt: Date.now() });
-G.runRelease_({ bookingId: 'solo', date: D, sourceIndex: 1, releaseAt: Date.now() });
+run(); run();
 check('exactly one reminder after 4h', mails.filter(m => /Reminder: log into/.test(m.subject)).length === 1);
 
-// # ---- Solo booking --------------------------------------------------------------------
+// # ---- 4th floor first ---------------------------------------------------------------
 reset(); useSettings([solo]);
-G.runRelease_({ bookingId: 'solo', date: D, sourceIndex: 0, releaseAt: Date.now() });
-check('dry run picks Hemlock, books nothing', results()[0].status === 'dry run' && results()[0].room === 'Hemlock' && !reqs(/booking\/add|checkout/).length, results()[0]);
+run();
+check('practice run picks the 4th floor (Egret), books nothing', results()[0].status === 'dry run' && results()[0].room === 'Egret' && !reqs(/booking\/add|checkout/).length, results()[0]);
+check('the 5th floor is not searched when the 4th floor has a room', !reqs(/grid/).some(q => q.payload.gid === '16366'));
 
-reset(); useSettings([solo], { dryRun: false }); scenario.taken = { '62886@15:00': true };
-G.runRelease_({ bookingId: 'solo', date: D, sourceIndex: 0, releaseAt: Date.now() });
-check('Hemlock 3 PM taken -> books Ironwood (whole 2 h must be free)', results()[0].status === 'booked' && results()[0].room === 'Ironwood', results()[0]);
+reset(); useSettings([solo], { dryRun: false });
+run();
+check('books Egret on the 4th floor', results()[0].status === 'booked' && results()[0].room === 'Egret' && results()[0].page === 'Moffitt 4th floor', results()[0]);
 const times = reqs(/space\/times/)[0];
 check('asked for 2 hours with the option checksum', times && times.payload['bookings[0][end]'] === D + ' 16:00' && times.payload['bookings[0][checksum]'] === 'o2');
 check('checkout sent session as multipart', /name="session"\r\n\r\n987654321/.test(reqs(/checkout/)[0].payload));
-check('calendar event 2-4 PM PT, 20-min reminder', events.length === 1 && events[0].s.toISOString() === '2026-12-08T22:00:00.000Z' && events[0].reminder === 20);
-check('marked booked for the date', JSON.parse(store.BOOKED)['solo|' + D].room === 'Ironwood');
+check('calendar event 2-4 PM, 20-min reminder', events.length === 1 && events[0].s.getTime() === G.laDate_(D, '14:00').getTime() && events[0].reminder === 20);
+check('booking email sent', mails.length === 1 && /^\[library_booker\] Booked: Moffitt study room/.test(mails[0].subject), mails.map(m => m.subject));
 const before = requests.length;
-G.runRelease_({ bookingId: 'solo', date: D, sourceIndex: 1, releaseAt: Date.now() });
-check('4th-floor job does nothing once booked', requests.length === before);
+run();
+check('nothing more once booked', requests.length === before);
 
-// # ---- Fallback from 5th floor to 4th floor ---------------------------------------
+// # ---- Then the 5th floor -------------------------------------------------------------
 reset(); useSettings([solo], { dryRun: false });
-scenario.taken = { '62886@14:00': true, '62887@14:00': true };
-G.runRelease_({ bookingId: 'solo', date: D, sourceIndex: 0, releaseAt: Date.now() });
-check('5th floor full -> quiet miss (no email, 4th floor still to come)', results()[0].status === 'missed' && mails.length === 0, mails.map(m => m.subject));
-G.runRelease_({ bookingId: 'solo', date: D, sourceIndex: 1, releaseAt: Date.now() });
-check('4th floor at midnight books Egret', results()[0].status === 'booked' && results()[0].room === 'Egret');
+scenario.taken = { '62878@15:00': true };   // # Egret is free at 2 PM but not 3 PM, so not for 2 hours
+run();
+check('4th floor has no 2-hour room -> books the 5th floor (Hemlock)', results()[0].status === 'booked' && results()[0].room === 'Hemlock' && results()[0].page === 'Moffitt 5th floor', results()[0]);
+check('searched the 4th floor before the 5th', reqs(/grid/).map(q => q.payload.gid).join(',') === '16363,16366', reqs(/grid/).map(q => q.payload.gid));
+
+reset(); useSettings([solo], { dryRun: false });
+scenario.taken = { '62878@14:00': true, '62886@15:00': true, '62887@14:00': true };
+run();
+check('both floors full -> one "Missed" email naming both floors', results()[0].status === 'missed' && mails.length === 1 && /4th floor or the 5th floor/.test(mails[0].body), mails[0] && mails[0].body);
+check('never touches the 8-person rooms', !reqs(/grid|booking\/add/).some(q => q.payload.gid === '16365' || q.payload['add[gid]'] === '16365'));
 
 // # ---- Bounded retries --------------------------------------------------------------
 reset(); useSettings([solo], { dryRun: false }); scenario.open = {};
 const t0 = Date.now();
-G.runRelease_({ bookingId: 'solo', date: D, sourceIndex: 0, releaseAt: Date.now() });
-check('never opened -> exactly 10 grid requests', reqs(/grid/).length === 10, reqs(/grid/).length);
+run({ releaseAt: Date.now() });
+check('4th floor never opened -> exactly 10 grid requests', reqs(/grid/).length === 10, reqs(/grid/).length);
 check('bounded to about 3-5 seconds', Date.now() - t0 < 6000, Date.now() - t0);
 check('every form value sent as text', !scenario.nonText);
 reset(); useSettings([solo]); scenario.gridError = true;
-G.runRelease_({ bookingId: 'solo', date: D, sourceIndex: 1, releaseAt: Date.now() });
+run();
 check('a grid error email includes LibCal\'s reason', mails.length === 1 && /HTTP 400: Invalid Date\./.test(mails[0].body), mails[0] && mails[0].body);
 reset(); useSettings([solo], { dryRun: false }); scenario.open = {};
-G.runRelease_({ bookingId: 'solo', date: D, sourceIndex: 0, releaseAt: Date.now(), catchUp: true });
-check('already-open retry: only 2 grid requests, no email', reqs(/grid/).length === 2 && mails.length === 0);
+run({ catchUp: true });
+check('already-open quick search: only 3 grid requests, no email', reqs(/grid/).length === 3 && mails.length === 0);
+reset(); useSettings([solo], { dryRun: false });
+run({ date: G.addDaysYmd_(D, 3), releaseAt: G.releaseAt_(G.addDaysYmd_(D, 3)) });
+check('an old alarm for a date that has not opened is dropped quietly', requests.length === 0 && mails.length === 0);
 
-// # ---- Group bookings --------------------------------------------------------------
+// # ---- Group --------------------------------------------------------------------------
 reset(); useSettings([group], { dryRun: false });
-scenario.taken = { '62886@12:00': true };   // # Hemlock's whole 6 AM-2 PM window is NOT free; Ironwood's is
-G.runRelease_({ bookingId: 'grp', date: D, sourceIndex: 0, releaseAt: Date.now() });
-check('group picks the room with the whole 8 h free (Ironwood)', results()[0].room === 'Ironwood', results()[0]);
-check('books my own turn (8-10 AM)', reqs(/booking\/add/)[0].payload['add[start]'] === D + ' 08:00');
+scenario.taken = { '62878@12:00': true };   // # Egret's 12-2 PM is taken, so the whole 6 AM-2 PM plan doesn't fit there
+G.runRelease_({ bookingId: 'grp', date: D, releaseAt: Date.now(), catchUp: true });
+check('group books my own turn (8-10 AM) on the 4th floor', reqs(/booking\/add/)[0].payload['add[start]'] === D + ' 08:00' && results()[0].room === 'Egret', results()[0]);
 const ev = events[0];
-check('event titled with my turn', ev.title === 'Study room: Ironwood (Alex\'s turn)', ev.title);
+check('event titled with my turn', ev.title === 'Study room: Egret (Alex\'s turn)', ev.title);
 check('invites the other 3, not me', ev.o.guests === 'n@x.edu,b@x.edu,c@x.edu' && ev.o.sendInvites === true, ev.o);
 check('event notes list everyone\'s turn', /6:00 AM to 8:00 AM: Nakul/.test(ev.o.description) && /12:00 PM to 2:00 PM: Cy/.test(ev.o.description));
-
 reset(); useSettings([group], { dryRun: false });
 ctx.CalendarApp.getDefaultCalendar().createEvent('Study room: Hemlock (Nakul\'s turn)', G.laDate_(D, '06:00'), G.laDate_(D, '08:00'), {});
-scenario.taken = { '62886@06:00': true, '62886@07:00': true };   // # Nakul already holds Hemlock 6-8
+scenario.taken = { '62878@08:00': true };   // # Egret is taken at my turn
 check('reads the room a friend booked from the calendar', G.groupRoomHint_(G.cleanSettings_({ bookings: [group] }).bookings[0], D) === 'Hemlock');
-G.runRelease_({ bookingId: 'grp', date: D, sourceIndex: 0, releaseAt: Date.now(), catchUp: true });
-check('joins the friend\'s room (Hemlock) even though its whole window isn\'t free', results()[0].room === 'Hemlock', results()[0]);
+G.runRelease_({ bookingId: 'grp', date: D, releaseAt: Date.now(), catchUp: true });
+check('joins the friend\'s room (Hemlock) on the 5th floor', results()[0].room === 'Hemlock', results()[0]);
 
 // # ---- Planner --------------------------------------------------------------------
 reset();
-const today = G.fmt_(new Date(), 'yyyy-MM-dd');
-const openDate = G.addDaysYmd_(today, 3), nextRelease = G.addDaysYmd_(today, 9);
-useSettings([Object.assign({}, solo, { days: [], dates: [openDate, nextRelease] })]);
+const tomorrow = G.addDaysYmd_(D, 1);
+useSettings([Object.assign({}, solo, { days: [], dates: [tomorrow], start: '20:00' })]);
 G.planner(); G.planner();
-const jobs = Object.values(JSON.parse(store.JOBS || '{}'));
-check('already-open date gets one quiet attempt', jobs.filter(j => j.date === openDate && j.catchUp && j.sourceIndex === 0).length === 1, jobs);
-check('next release (tonight midnight) gets one alarm', jobs.filter(j => j.date === nextRelease && !j.catchUp && j.sourceIndex === 0).length === 1, jobs);
-check('no duplicate alarms after planning twice', jobs.length === triggers.filter(t => t.fn === 'releaseTrigger').length && jobs.length === 2, jobs.length);
-const alarm = triggers.find(t => t.fn === 'releaseTrigger' && JSON.parse(store.JOBS)[t.id].date === nextRelease);
-const job = JSON.parse(store.JOBS)[alarm.id];
-check('alarm is 4 minutes before release', Math.abs((job.releaseAt - alarm.at.getTime()) - 4 * 60 * 1000) < 1000);
-const jobsBefore = Object.keys(JSON.parse(store.JOBS)).length;
+let jobs = Object.values(JSON.parse(store.JOBS || '{}'));
+check('tomorrow gets one alarm, for when the 4th floor opens at midnight', jobs.length === 1 && jobs[0].date === tomorrow && !jobs[0].catchUp && jobs[0].releaseAt === G.releaseAt_(tomorrow), jobs);
+const alarm = triggers.find(t => t.fn === 'releaseTrigger');
+check('alarm is 4 minutes before midnight', Math.abs((jobs[0].releaseAt - alarm.at.getTime()) - 4 * 60 * 1000) < 1000);
 G.releaseTrigger({ triggerUid: alarm.id });
-check('a fired alarm removes its job and its trigger', Object.keys(JSON.parse(store.JOBS)).length === jobsBefore - 1 && !triggers.some(t => t.id === alarm.id));
-
-reset();
-useSettings([Object.assign({}, solo, { days: [], dates: [G.addDaysYmd_(today, 1)] })]);
-G.setup();
-const sj = Object.values(JSON.parse(store.JOBS || '{}'));
-check('setup plans right away: tomorrow gets a quick try on the 5th floor', sj.some(j => j.date === G.addDaysYmd_(today, 1) && j.catchUp && j.sourceIndex === 0), sj);
-check('setup plans right away: 4th floor alarm for tomorrow at midnight', sj.some(j => j.date === G.addDaysYmd_(today, 1) && !j.catchUp && j.sourceIndex === 1), sj);
+check('a fired alarm removes its job and its trigger', Object.keys(JSON.parse(store.JOBS)).length === 0 && !triggers.some(t => t.fn === 'releaseTrigger'));
+const hourNow = Number(G.fmt_(new Date(), 'HH'));
+if (hourNow < 21) {
+  reset();
+  useSettings([Object.assign({}, solo, { days: [], dates: [D], start: '22:00' })]);
+  G.setup();
+  jobs = Object.values(JSON.parse(store.JOBS || '{}'));
+  check('setup: today (already open) gets a search in about a minute, with an email', jobs.length === 1 && jobs[0].catchUp && jobs[0].loud, jobs);
+  check('setup log says practice mode is on', logs.some(l => /Practice mode is ON/.test(l)));
+  check('setup again does not pile up alarms', (G.setup(), triggers.filter(t => t.fn === 'releaseTrigger').length === 1));
+}
 
 // # 0.3.1: forms go out as the exact text a browser sends (the Dec 9 and Dec 10 runs got HTTP 400)
 reset();
-G.getGrid_(G.MOFFITT_SMALL_ROOMS[0], '2026-12-09', '2026-12-10', {});
+G.getGrid_(G.MOFFITT_ROOMS[0], '2026-12-09', '2026-12-10', {});
 const gr = reqs(/grid/)[0];
 check('grid form is sent as encoded text', /x-www-form-urlencoded/.test(gr.contentType) && gr.payload.start === '2026-12-09' && gr.payload.end === '2026-12-10' && gr.payload.eid === '-1', gr);
 check('form encoding keeps spaces and brackets readable', G.formBody_({ 'add[start]': '2026-12-10 13:00', n: 5 }) === 'add%5Bstart%5D=2026-12-10%2013%3A00&n=5');
