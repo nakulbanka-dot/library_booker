@@ -76,7 +76,10 @@ function testLogin() {
 
 // # Lists which 4-person rooms have your 2 hours free today, on each floor.
 function testFindSlots() {
-  const b = firstBooking_();
+  logFreeRooms_(firstBooking_());
+}
+// # Logs which 4-person rooms are free right now for each of a booking's choices, in search order
+function logFreeRooms_(b) {
   const jar = getJar_();
   const today = fmt_(new Date(), 'yyyy-MM-dd');
   Logger.log('Today ' + today + '. Free 4-person rooms for each of your choices, in order:');
@@ -95,6 +98,18 @@ function testDryRunNow() {
   const b = firstBooking_();
   runRelease_({ key: 'test', bookingId: b.id, date: fmt_(new Date(), 'yyyy-MM-dd'), releaseAt: Date.now(), forceDryRun: true, catchUp: true, loud: true });
   Logger.log('Done. Check the log above and your email.');
+}
+
+// # Practice test of backup times, RIGHT NOW, for today. Never books, and doesn't touch your saved settings.
+// # Edit TIMES to try others (24-hour clock, first choice first). It logs what's free, then emails what it would book.
+function testBackupTimesNow() {
+  const TIMES = ['21:00', '20:00'];   // # 9-11 PM first, then 8-10 PM; then the 1-hour backups
+  const today = fmt_(new Date(), 'yyyy-MM-dd');
+  const b = cleanSettings_({ bookings: [{ id: 'test-backup-times', days: [], dates: [today], times: TIMES, allowOneHour: true }] }).bookings[0];
+  logFreeRooms_(b);
+  const r = runRelease_({ key: 'test', booking: b, bookingId: b.id, date: today, releaseAt: Date.now(), forceDryRun: true, catchUp: true, loud: true });
+  Logger.log('Done. Check your email too.');
+  return r;
 }
 
 // # Checks that Calendar and email permissions work: adds a 15-minute test event tomorrow and emails you.
@@ -662,7 +677,7 @@ function deleteTriggersFor_(fnName) {
 
 function runRelease_(job) {
   const s = getSettings_();
-  const b = s.bookings.find(x => x.id === job.bookingId);
+  const b = job.booking || s.bookings.find(x => x.id === job.bookingId);   // # job.booking: a one-off test
   if (!b) return;
   if (bookedFor_(b.id, job.date) && !job.forceDryRun) return;   // # already booked
   // # An alarm left over from an older version, for a date that doesn't open yet: drop it quietly

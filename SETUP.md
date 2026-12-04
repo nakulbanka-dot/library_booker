@@ -60,6 +60,7 @@ Choose each function in the drop-down and click **Run**. Results appear in the E
 2. **testCalendarAndEmail**: adds a test event for tomorrow at noon (delete it) and emails you.
 3. **testFindSlots**: lists which 4-person rooms on each floor have your 2 hours free today.
 4. **testDryRunNow**: runs the whole search for today as practice and emails you which room it would have booked.
+5. **testBackupTimesNow**: practice test of backup times for today (9-11 PM, then 8-10 PM, then 1-hour backups; edit `TIMES` at its top to try others). Logs what's free and emails what it would book. Never books and doesn't change your settings. After pasting a new Code.gs just to run this, saving is enough; no new deployment needed.
 
 ## Part E: Go live
 

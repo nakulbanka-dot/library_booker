@@ -158,3 +158,4 @@ One entry per step from `docs/plan.md`. Each says what was built and how to chec
 - New script message `searchNow`; `status` now includes `bookedList`.
 - Tests: 78 pass (new: backup plan picked so both turns fit in one room, fallback to own turn, friend's backup plan followed, `searchNow`, `bookedList`). Both friends' settings pages and the popup were checked in Chromium.
 - New guide for the friend: `FRIEND-GUIDE.md`.
+- New editor function `testBackupTimesNow`: a practice search for today with a fixed list of times (9-11 PM, then 8-10 PM, then 1-hour backups), so you can watch the backups work without touching saved settings or practice mode. Tests: 80 pass.

@@ -98,7 +98,7 @@ const ctx = {
   ContentService: { createTextOutput: t => ({ text: t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } }
 };
 vm.createContext(ctx);
-vm.runInContext(code + '\n;this.__exports = { cleanSettings_, laDate_, fmt_, addDaysYmd_, dayOfWeek_, releaseAt_, planner, runRelease_, doPost, status_, isLoggedIn_, groupRoomHint_, getSettings_, releaseTrigger, setup, getGrid_, formBody_, MOFFITT_ROOMS };', ctx);
+vm.runInContext(code + '\n;this.__exports = { cleanSettings_, laDate_, fmt_, addDaysYmd_, dayOfWeek_, releaseAt_, planner, runRelease_, doPost, status_, isLoggedIn_, groupRoomHint_, getSettings_, releaseTrigger, setup, testBackupTimesNow, getGrid_, formBody_, MOFFITT_ROOMS };', ctx);
 const G = ctx.__exports;
 
 let pass = 0, fail = 0;
@@ -293,6 +293,15 @@ G.runRelease_({ bookingId: 'pair', date: D, releaseAt: Date.now() });
 check('pair: friend already booked the backup plan in Ironwood, so I book Ironwood 6-8 PM', results()[0].room === 'Ironwood' && reqs(/booking\/add/)[0].payload['add[start]'] === D + ' 18:00', results()[0]);
 check('status lists the room coming up', G.status_().bookedList.some(x => x.room === 'Ironwood' && x.time === '6:00 PM to 8:00 PM'), G.status_().bookedList);
 check('group code with too-late start is refused', (() => { try { G.cleanSettings_({ bookings: [Object.assign({}, pair, { group: Object.assign({}, pair.group, { starts: ['21:00'] }) })] }); return false; } catch (e) { return /past midnight/.test(e.message); } })());
+
+// # ---- Practice test of backup times (Apps Script editor) ---------------------------
+if (Number(G.fmt_(new Date(), 'HH')) < 19) {   // # 8 PM must still be ahead today
+reset(); useSettings([group], { dryRun: false });
+scenario.taken = { '62878@21:00': true, '62878@22:00': true, '62878@21:00': true, '62886@20:00': true, '62886@21:00': true, '62886@22:00': true, '62887@20:00': true, '62887@21:00': true, '62887@22:00': true };
+const tb = G.testBackupTimesNow();
+check('backup-times test: falls back to 1 hour (8-9 PM, Egret) and books nothing', tb && tb.status === 'dry run' && tb.room === 'Egret' && tb.time === '8:00 PM to 9:00 PM' && !reqs(/booking\/add/).length && /first choice/.test(tb.detail), tb);
+check('backup-times test leaves saved settings alone', JSON.parse(store.SETTINGS).bookings[0].id === 'grp');
+}
 
 // # ---- Planner --------------------------------------------------------------------
 reset();
