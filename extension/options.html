@@ -15,6 +15,8 @@
     .info { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; }
     .slot { font-size: 15px; font-weight: 600; }
     .days label.inline { margin-right: 6px; }
+    ol.times { margin: 4px 0; padding-left: 22px; }
+    ol.times li { margin: 4px 0; }
   </style>
 </head>
 <body>
@@ -41,13 +43,13 @@
   <div class="panel">
     <h2>2. When to book</h2>
     <div class="info">
-      <b>Where:</b> any free Moffitt <b>4-person</b> study room, for <b>2 hours</b>.<br>
-      <b>How:</b> at 12:00 AM on the day, it searches every <b>4th floor</b> room (they open then).
-      If none has your 2 hours free, it books a <b>5th floor</b> room instead.<br>
+      <b>Where:</b> any free Moffitt <b>4-person</b> study room, for <b>2 hours</b> (or 1 hour as a backup, if you allow it).<br>
+      <b>How:</b> at 12:00 AM on the day (when the 4th floor opens), it goes through your times in order.
+      For each time it checks every <b>4th floor</b> room, then every <b>5th floor</b> room, and books the first one free.<br>
       The 8-person rooms are never booked.
     </div>
     <div id="bookings"></div>
-    <button id="addBooking">+ Add another time</button>
+    <button id="addBooking">+ Add a schedule for other days</button>
     <details style="margin-top:12px">
       <summary>Join a friend's group</summary>
       <p class="muted">Paste the group code your friend copied from their settings page.</p>

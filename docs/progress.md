@@ -129,3 +129,14 @@ One entry per step from `docs/plan.md`. Each says what was built and how to chec
 - Includes the 0.3.1 fix: LibCal forms are encoded by the script itself, which stops the HTTP 400.
 
 **Tests:** 56 practice tests pass. The settings page was checked in Chromium, starting from 0.2 settings.
+
+## Version 0.5.0: backup times and a 1-hour backup
+
+- **Times in order of preference:** a booking now has up to 6 times (each 2 hours). Settings has a numbered list with arrows to reorder and "+ Add a backup time".
+- **1-hour backup** (on unless you untick it): if no 2-hour slot is free at any of your times, it books 1 hour: the first hour of each time, then its second hour, in your order.
+- **Search order**, for example times 5 PM then 8 PM: 5-7 PM, 8-10 PM, then 5-6, 6-7, 8-9, 9-10 PM. For each one: any 4th floor room, then any 5th floor room. The first free match is booked. The settings page spells out the order under the list.
+- Each floor's room list is fetched at most once per round, so all choices are checked from the same lists. Still at most 10 requests in total.
+- If you already have 1 hour that day, only 1-hour choices are tried (the 2-hour daily limit). A search later in the day skips times that start within 10 minutes.
+- The result email says when your first choice wasn't free.
+- Group bookings are unchanged (one fixed 2-hour turn each).
+- Tests: 70 pass. The settings page was checked in Chromium, starting from 0.4 settings.

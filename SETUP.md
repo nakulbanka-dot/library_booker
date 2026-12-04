@@ -45,8 +45,9 @@ There are two parts, and each person sets up their own copy:
 2. Click the Library Booker icon. **LibCal login** should say **Working**. If it says "Not checked yet", click **Sync login now**. (Any Chromium browser works, for example Chrome or Dia.)
 3. Open **Settings**. Under **2. When to book**, choose:
    - **Days:** every week on some days, or **only on certain dates** (use "Add range" for Dec 7 to Dec 11).
-   - **Time:** the 2-hour slot you want, for example 8:00 PM to 10:00 PM.
-   - Rooms are automatic: any Moffitt 4-person room. At 12:00 AM on the day it searches the 4th floor (which opens then); if none is free for your 2 hours, it books a 5th floor room. The 8-person rooms are never booked.
+   - **Times, in order of preference:** your first choice, for example 5:00 PM to 7:00 PM. Click **+ Add a backup time** for more (for example 8:00 PM to 10:00 PM) and use the arrows to reorder them.
+   - **1-hour backup:** if no 2-hour slot is free at any of your times, it books 1 hour instead (5 to 6, then 6 to 7, and so on). Untick it if you only want 2 hours.
+   - Rooms are automatic: any Moffitt 4-person room. At 12:00 AM on the day (when the 4th floor opens) it goes through your times in order, and for each one checks every 4th floor room, then every 5th floor room. The 8-person rooms are never booked.
 
    **Booking with friends:** tick **Book with friends**, type everyone's name and Berkeley email in turn order, choose yourself under **I am**, and choose when the first turn starts. Each person gets 2 hours, back to back. Click **Copy group code for friends** and send it to them. Each friend sets up their own script and extension (Parts A and B), then opens Settings > **Join a friend's group**, pastes the code, chooses themselves, and clicks Save.
 4. Click **Save**. It plans again right away: if today's slot is still ahead, it searches today within a minute and emails you; tomorrow gets an alarm for midnight.

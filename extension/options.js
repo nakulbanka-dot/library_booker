@@ -7,9 +7,11 @@ const HOURS = 2;   // # every booking is 2 hours (Moffitt's limit per person per
 const $ = (id) => document.getElementById(id);
 const copy = (x) => JSON.parse(JSON.stringify(x));
 
-// # A new booking: weekdays, 8 to 10 PM
+const MAX_TIMES = 6;   // # up to 6 times, in order of preference
+
+// # A new booking: weekdays, 8 to 10 PM, with the 1-hour backup on
 function newBooking() {
-  return { id: crypto.randomUUID(), enabled: true, when: 'weekly', days: [1, 2, 3, 4, 5], dates: [], start: '20:00', group: null };
+  return { id: crypto.randomUUID(), enabled: true, when: 'weekly', days: [1, 2, 3, 4, 5], dates: [], times: ['20:00'], allowOneHour: true, group: null };
 }
 
 let state = { dryRun: true, notifyEmail: '', bookings: [] };
@@ -60,7 +62,17 @@ function refreshGroup(i) {
   card.querySelector('[data-status=schedule]').innerHTML = scheduleHtml(g);
 }
 
-// # One booking card: on/off, days or dates, time (or the friends' plan)
+// # The search order in words, e.g. "Tries 5-7 PM, then 8-10 PM, then 1 hour: 5-6, 6-7, 8-9, 9-10 PM.
+// # Each one: any 4th floor room first, then any 5th floor room."
+function orderText(b) {
+  const two = b.times.map(t => niceHour(t) + '-' + niceHour(addHours(t, HOURS)));
+  const one = [];
+  b.times.forEach(t => [t, addHours(t, 1)].forEach(x => { const n = niceHour(x) + '-' + niceHour(addHours(x, 1)); if (!one.includes(n)) one.push(n); }));
+  return 'Search order: ' + two.join(', then ') + (b.allowOneHour ? ', then 1 hour: ' + one.join(', ') : '') +
+    '. For each, any 4th floor room first, then any 5th floor room.';
+}
+
+// # One booking card: on/off, days or dates, times (or the friends' plan)
 function bookingHtml(b, i) {
   const g = b.group;
   const daysHtml = b.when !== 'dates'
@@ -68,9 +80,20 @@ function bookingHtml(b, i) {
     : `<div class="row"><input type="date" data-new="date" style="width:auto"> <button class="small" data-act="addDate">Add date</button>
          <span class="muted">or from</span> <input type="date" data-new="from" style="width:auto"> <span class="muted">to</span> <input type="date" data-new="to" style="width:auto"> <button class="small" data-act="addRange">Add range</button></div>
        <p>${b.dates.length ? b.dates.map((d, k) => `<span class="chip">${esc(niceDate(d))} <button class="small" data-act="removeDate" data-k="${k}" aria-label="Remove ${esc(d)}">&times;</button></span>`).join(' ') : '<span class="muted">No dates yet.</span>'}</p>`;
+  // # Your times in order: the 1st is tried first; the rest are backups
   const timeHtml = g ? '' : `
-    <label>Time (2 hours)</label>
-    <select data-f="start" style="width:auto">${slotOptions(b.start)}</select>`;
+    <label>Times, in order of preference (2 hours each)</label>
+    <ol class="times">${b.times.map((t, k) => `<li><div class="row">
+      <select data-time="${k}" style="width:auto" aria-label="Choice ${k + 1}">${slotOptions(t)}</select>
+      <span class="muted">${k === 0 ? 'first choice' : 'backup ' + k}</span>
+      <button class="small" data-act="timeUp" data-k="${k}" ${k === 0 ? 'disabled' : ''} aria-label="Move up">&uarr;</button>
+      <button class="small" data-act="timeDown" data-k="${k}" ${k === b.times.length - 1 ? 'disabled' : ''} aria-label="Move down">&darr;</button>
+      ${b.times.length > 1 ? `<button class="small" data-act="timeRemove" data-k="${k}" aria-label="Remove">&times;</button>` : ''}
+    </div></li>`).join('')}</ol>
+    ${b.times.length < MAX_TIMES ? '<button class="small" data-act="timeAdd">+ Add a backup time</button>' : ''}
+    <div style="margin-top:8px"><label class="inline"><input type="checkbox" data-f="allowOneHour" ${b.allowOneHour ? 'checked' : ''}>
+      If no 2-hour slot is free at any of these times, book 1 hour instead</label></div>
+    <p class="muted">${esc(orderText(b))}</p>`;
   const groupHtml = !g ? '' : `
     <div class="panel" style="margin:8px 0">
       <p class="muted">Each person takes a 2-hour turn, back to back, in the same room. Everyone installs Library Booker with their own account and books their own turn. Each booking sends a calendar invite to the rest of the group.</p>
@@ -89,7 +112,7 @@ function bookingHtml(b, i) {
     </div>`;
   return `
     <div class="row">
-      <span class="slot grow">${g ? 'Group plan' : esc(niceHour(b.start) + ' to ' + niceHour(addHours(b.start, HOURS)))}</span>
+      <span class="slot grow">${g ? 'Group plan' : esc(niceHour(b.times[0]) + ' to ' + niceHour(addHours(b.times[0], HOURS))) + (b.times.length > 1 ? ' <span class="muted">+ ' + (b.times.length - 1) + ' backup' + (b.times.length > 2 ? 's' : '') + '</span>' : '')}</span>
       <label class="inline"><input type="checkbox" data-f="enabled" ${b.enabled ? 'checked' : ''}> On</label>
       ${state.bookings.length > 1 ? '<button class="small" data-act="delete">Remove</button>' : ''}
     </div>
@@ -129,13 +152,14 @@ function onEdit(i, e, isChange) {
     b.days = el.checked ? [...new Set([...b.days, k])].sort() : b.days.filter(x => x !== k);
     return;
   }
+  if (d.time !== undefined) { b.times[Number(d.time)] = el.value; if (isChange) render(); return; }
   if (d.mem) { b.group.members[Number(d.k)][d.mem] = el.value; refreshGroup(i); return; }
   if (d.g) { b.group[d.g] = d.g === 'start' ? el.value : Number(el.value); refreshGroup(i); return; }
   const f = d.f;
   if (!f) return;
   if (f === 'enabled') { b.enabled = el.checked; if (isChange) render(); return; }
   if (f === 'when') { b.when = el.value; if (isChange) render(); return; }
-  if (f === 'start') { b.start = el.value; if (isChange) render(); return; }
+  if (f === 'allowOneHour') { b.allowOneHour = el.checked; if (isChange) render(); return; }
   if (f === 'isGroup') {
     b.group = el.checked ? { members: [{ name: '', email: '' }, { name: '', email: '' }, { name: '', email: '' }, { name: '', email: '' }], me: 0, start: '06:00' } : null;
     if (isChange) render();
@@ -150,6 +174,17 @@ async function onClick(i, e, card) {
   const k = Number(d.k);
   if (act === 'delete') { state.bookings.splice(i, 1); return render(); }
   if (act === 'removeDate') { b.dates.splice(k, 1); return render(); }
+  const swap = (a, c) => { [b.times[a], b.times[c]] = [b.times[c], b.times[a]]; };
+  if (act === 'timeUp') { swap(k, k - 1); return render(); }
+  if (act === 'timeDown') { swap(k, k + 1); return render(); }
+  if (act === 'timeRemove') { b.times.splice(k, 1); return render(); }
+  if (act === 'timeAdd') {
+    // # Suggest the next free 2-hour slot after your last choice
+    let next = addHours(b.times[b.times.length - 1], HOURS);
+    if (Number(next.slice(0, 2)) + HOURS > 24) next = '08:00';
+    b.times.push(next);
+    return render();
+  }
   if (act === 'addDate') {
     const v = card.querySelector('[data-new=date]').value;
     if (v && !b.dates.includes(v)) b.dates = [...b.dates, v].sort();
@@ -213,7 +248,7 @@ function settingsForScript() {
     bookings: state.bookings.map(b => ({
       id: b.id, enabled: b.enabled,
       days: b.when === 'dates' ? [] : b.days, dates: b.when === 'dates' ? b.dates : [],
-      start: b.start, group: b.group
+      times: [...new Set(b.times)], start: b.times[0], allowOneHour: b.allowOneHour, group: b.group
     }))
   };
 }
@@ -265,14 +300,16 @@ async function testConnection() {
 
 // # Settings saved by older versions (which had room lists and lengths) keep only what's still used
 function upgrade(b) {
-  const start = /^\d{2}:00$/.test(b.start || '') && Number(b.start.slice(0, 2)) + HOURS <= 24 ? b.start : '20:00';
+  const ok = (t) => /^\d{2}:00$/.test(t || '') && Number(t.slice(0, 2)) + HOURS <= 24;
+  let times = (Array.isArray(b.times) ? b.times : [b.start]).filter(ok);
+  if (!times.length) times = ['20:00'];
   const group = b.group && Array.isArray(b.group.members)
     ? { members: b.group.members, me: typeof b.group.me === 'number' ? b.group.me : -1, start: b.group.start || '06:00' } : null;
   const dates = Array.isArray(b.dates) ? b.dates : [];
   return {
     id: b.id || crypto.randomUUID(), enabled: b.enabled !== false,
     when: b.when || (dates.length ? 'dates' : 'weekly'),
-    days: Array.isArray(b.days) ? b.days : [], dates: dates, start: start, group: group
+    days: Array.isArray(b.days) ? b.days : [], dates: dates, times: times, allowOneHour: b.allowOneHour !== false, group: group
   };
 }
 

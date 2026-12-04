@@ -135,7 +135,7 @@ threw = ''; try { G.cleanSettings_({ bookings: [Object.assign({}, solo, { days: 
 check('no days and no dates refused', /days of the week or specific dates/.test(threw), threw);
 store.SETTINGS = JSON.stringify({ dryRun: false, bookings: [{ id: 'v1', enabled: true, label: 'Moffitt 4th floor', sources: [{ gid: 16366 }, { gid: 16363 }], days: [1, 2, 3, 4, 5], start: '20:00', hours: 2 }] });
 const up = G.getSettings_();
-check('settings saved by 0.3 are tidied after pasting the new version', up.shape === 4 && up.bookings[0].start === '20:00' && up.dryRun === false && !up.bookings[0].sources, up.bookings[0]);
+check('settings saved by 0.3 are tidied after pasting the new version', up.shape === 5 && up.bookings[0].times.join() === '20:00' && up.bookings[0].start === '20:00' && up.dryRun === false && !up.bookings[0].sources, up.bookings[0]);
 
 // # ---- Web app ------------------------------------------------------------------------
 reset();
@@ -187,10 +187,53 @@ run();
 check('4th floor has no 2-hour room -> books the 5th floor (Hemlock)', results()[0].status === 'booked' && results()[0].room === 'Hemlock' && results()[0].page === 'Moffitt 5th floor', results()[0]);
 check('searched the 4th floor before the 5th', reqs(/grid/).map(q => q.payload.gid).join(',') === '16363,16366', reqs(/grid/).map(q => q.payload.gid));
 
-reset(); useSettings([solo], { dryRun: false });
+reset(); useSettings([Object.assign({}, solo, { allowOneHour: false })], { dryRun: false });
 scenario.taken = { '62878@14:00': true, '62886@15:00': true, '62887@14:00': true };
 run();
-check('both floors full -> one "Missed" email naming both floors', results()[0].status === 'missed' && mails.length === 1 && /4th floor or the 5th floor/.test(mails[0].body), mails[0] && mails[0].body);
+check('both floors full (1-hour backup off) -> one "Missed" email naming both floors', results()[0].status === 'missed' && mails.length === 1 && /4th or 5th floor/.test(mails[0].body), mails[0] && mails[0].body);
+
+// # ---- Times in order of preference, then 1 hour ----------------------------------------
+c = G.cleanSettings_({ bookings: [Object.assign({}, solo, { times: ['17:00', '20:00', '17:00', '13:00'] })] });
+check('times keep your order, without repeats', c.bookings[0].times.join() === '17:00,20:00,13:00' && c.bookings[0].start === '17:00', c.bookings[0].times);
+check('old settings with one start become a one-item list', G.cleanSettings_({ bookings: [solo] }).bookings[0].times.join() === '14:00');
+check('1-hour backup is on unless you untick it', G.cleanSettings_({ bookings: [solo] }).bookings[0].allowOneHour === true);
+threw = ''; try { G.cleanSettings_({ bookings: [Object.assign({}, solo, { times: ['17:00', '23:00'] })] }); } catch (e) { threw = e.message; }
+check('a backup time that runs past midnight is refused', /past midnight/.test(threw), threw);
+
+const five = Object.assign({}, solo, { times: ['17:00', '20:00'] });
+reset(); useSettings([five], { dryRun: false });
+scenario.taken = { '62878@17:00': true, '62886@17:00': true, '62887@17:00': true };   // # 5-7 PM is gone on both floors
+run();
+check('5-7 PM taken everywhere -> books your 2nd time, 8-10 PM, on the 4th floor', results()[0].status === 'booked' && results()[0].room === 'Egret' && reqs(/booking\/add/)[0].payload['add[start]'] === D + ' 20:00' && reqs(/space\/times/)[0].payload['bookings[0][end]'] === D + ' 22:00', results()[0]);
+check('the email says the first choice was not free', /first choice \(5:00 PM to 7:00 PM\) was not free/.test(mails[0].body), mails[0].body);
+
+reset(); useSettings([five], { dryRun: false });
+scenario.taken = { '62878@17:00': true, '62886@17:00': true, '62887@17:00': true };
+G.runRelease_({ bookingId: 'solo', date: D, releaseAt: Date.now() });
+check('a 2-hour backup time beats the 1-hour choices', reqs(/booking\/add/)[0].payload['add[start]'] === D + ' 20:00');
+
+reset(); useSettings([Object.assign({}, solo, { times: ['17:00'] })], { dryRun: false });
+scenario.taken = { '62878@18:00': true, '62886@18:00': true, '62887@18:00': true };   // # 5-6 free, 6-7 taken: no 2 hours anywhere
+run();
+const add1 = reqs(/booking\/add/)[0], times1 = reqs(/space\/times/)[0];
+check('no 2 hours anywhere -> books 1 hour, 5-6 PM, 4th floor first', results()[0].status === 'booked' && results()[0].room === 'Egret' && add1.payload['add[start]'] === D + ' 17:00' && times1.payload['bookings[0][end]'] === D + ' 18:00', results()[0]);
+check('1-hour booking counts 1 hour toward the daily limit', JSON.parse(store.BOOKED_HOURS)[D] === 1, store.BOOKED_HOURS);
+check('1-hour calendar event', events[0].e - events[0].s === 3600000);
+
+reset(); useSettings([Object.assign({}, solo, { times: ['17:00'] })], { dryRun: false });
+scenario.taken = { '62878@17:00': true, '62886@17:00': true, '62887@17:00': true };   // # 5-6 taken, 6-7 free
+run();
+check('5-6 taken too -> books the second hour, 6-7 PM', results()[0].status === 'booked' && reqs(/booking\/add/)[0].payload['add[start]'] === D + ' 18:00', results()[0]);
+
+reset(); useSettings([Object.assign({}, solo, { times: ['17:00'] })], { dryRun: false });
+store.BOOKED_HOURS = JSON.stringify({ [D]: 1 });   // # already have 1 hour today
+run();
+check('with 1 hour left today, only 1-hour choices are tried', results()[0].status === 'booked' && reqs(/space\/times/)[0].payload['bookings[0][end]'] === D + ' 18:00', results()[0]);
+
+reset(); useSettings([Object.assign({}, solo, { times: ['17:00'], allowOneHour: false })], { dryRun: false });
+scenario.taken = { '62878@18:00': true, '62886@18:00': true, '62887@18:00': true };
+run();
+check('1-hour backup off -> missed instead', results()[0].status === 'missed' && !reqs(/booking\/add/).length, results()[0]);
 check('never touches the 8-person rooms', !reqs(/grid|booking\/add/).some(q => q.payload.gid === '16365' || q.payload['add[gid]'] === '16365'));
 
 // # ---- Bounded retries --------------------------------------------------------------
@@ -204,7 +247,7 @@ reset(); useSettings([solo]); scenario.gridError = true;
 run();
 check('a grid error email includes LibCal\'s reason', mails.length === 1 && /HTTP 400: Invalid Date\./.test(mails[0].body), mails[0] && mails[0].body);
 reset(); useSettings([solo], { dryRun: false }); scenario.open = {};
-run({ catchUp: true });
+run({ catchUp: true, date: G.addDaysYmd_(D, 1) });
 check('already-open quick search: only 3 grid requests, no email', reqs(/grid/).length === 3 && mails.length === 0);
 reset(); useSettings([solo], { dryRun: false });
 run({ date: G.addDaysYmd_(D, 3), releaseAt: G.releaseAt_(G.addDaysYmd_(D, 3)) });
@@ -213,7 +256,7 @@ check('an old alarm for a date that has not opened is dropped quietly', requests
 // # ---- Group --------------------------------------------------------------------------
 reset(); useSettings([group], { dryRun: false });
 scenario.taken = { '62878@12:00': true };   // # Egret's 12-2 PM is taken, so the whole 6 AM-2 PM plan doesn't fit there
-G.runRelease_({ bookingId: 'grp', date: D, releaseAt: Date.now(), catchUp: true });
+G.runRelease_({ bookingId: 'grp', date: D, releaseAt: Date.now() });
 check('group books my own turn (8-10 AM) on the 4th floor', reqs(/booking\/add/)[0].payload['add[start]'] === D + ' 08:00' && results()[0].room === 'Egret', results()[0]);
 const ev = events[0];
 check('event titled with my turn', ev.title === 'Study room: Egret (Alex\'s turn)', ev.title);
@@ -223,7 +266,7 @@ reset(); useSettings([group], { dryRun: false });
 ctx.CalendarApp.getDefaultCalendar().createEvent('Study room: Hemlock (Nakul\'s turn)', G.laDate_(D, '06:00'), G.laDate_(D, '08:00'), {});
 scenario.taken = { '62878@08:00': true };   // # Egret is taken at my turn
 check('reads the room a friend booked from the calendar', G.groupRoomHint_(G.cleanSettings_({ bookings: [group] }).bookings[0], D) === 'Hemlock');
-G.runRelease_({ bookingId: 'grp', date: D, releaseAt: Date.now(), catchUp: true });
+G.runRelease_({ bookingId: 'grp', date: D, releaseAt: Date.now() });
 check('joins the friend\'s room (Hemlock) on the 5th floor', results()[0].room === 'Hemlock', results()[0]);
 
 // # ---- Planner --------------------------------------------------------------------
@@ -245,6 +288,11 @@ if (hourNow < 21) {
   jobs = Object.values(JSON.parse(store.JOBS || '{}'));
   check('setup: today (already open) gets a search in about a minute, with an email', jobs.length === 1 && jobs[0].catchUp && jobs[0].loud, jobs);
   check('setup log says practice mode is on', logs.some(l => /Practice mode is ON/.test(l)));
+  reset();
+  useSettings([Object.assign({}, solo, { days: [], dates: [D], times: ['00:00', '22:00'] })]);
+  G.planner();
+  check('today is still searched when a later backup time is ahead', Object.values(JSON.parse(store.JOBS || '{}')).length === 1);
+  reset(); useSettings([Object.assign({}, solo, { days: [], dates: [D], start: '22:00' })]); G.setup();
   check('setup again does not pile up alarms', (G.setup(), triggers.filter(t => t.fn === 'releaseTrigger').length === 1));
 }
 

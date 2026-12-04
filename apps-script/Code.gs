@@ -8,7 +8,7 @@
 
 // # Version number: shown in the extension and in emails. Bump it on every change.
 // # Version number: shown in the extension and in emails. Bump it on every change.
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 
 // # Fixed facts about Berkeley's LibCal site
 const LIBCAL = 'https://berkeley.libcal.com';
@@ -30,8 +30,10 @@ const MOFFITT_ROOMS = [
   { name: 'Moffitt 5th floor', pagePath: '/reserve/moffitt-5', lid: 8868, gid: 16366,
     rooms: [['Hemlock', 62886], ['Ironwood', 62887], ['Juniper', 62888], ['Laurel', 62889], ['Mesquite', 62890], ['Palm', 62891], ['Redwood', 62892], ['Tamarack', 62893]].map(x => ({ eid: x[1], name: x[0] })) }
 ];
-// # Every booking is 2 hours (Moffitt's limit is 2 hours per person per day)
+// # Bookings are 2 hours (Moffitt's limit is 2 hours per person per day).
+// # If no 2-hour slot is free at any of your times, it can book 1 hour instead (you choose in Settings).
 const BOOKING_HOURS = 2;
+const MAX_TIMES = 6;   // # up to 6 times, in order of preference
 
 // # Politeness and timing limits at release time
 const MAX_TRIES = 10;        // # at most 10 tries in total (both floors)...
@@ -77,11 +79,13 @@ function testFindSlots() {
   const b = firstBooking_();
   const jar = getJar_();
   const today = fmt_(new Date(), 'yyyy-MM-dd');
-  Logger.log('Today ' + today + ', ' + niceTime_(b.start) + ' to ' + niceTime_(addHoursHm_(b.start, b.hours)) + ':');
-  MOFFITT_ROOMS.forEach(src => {
-    const slots = getGrid_(src, today, addDaysYmd_(today, 1), jar);
-    const free = src.rooms.filter(r => pickRoom_(b, src, slots, today, src.rooms.filter(x => x !== r).map(x => x.eid), null).room);
-    Logger.log('  ' + src.name + ': ' + slots.length + ' slots in the grid. Free for your 2 hours: ' + (free.map(r => r.name).join(', ') || 'none'));
+  Logger.log('Today ' + today + '. Free 4-person rooms for each of your choices, in order:');
+  const grids = MOFFITT_ROOMS.map(src => getGrid_(src, today, addDaysYmd_(today, 1), jar));
+  choices_(b, 2, null).forEach(c => {
+    MOFFITT_ROOMS.forEach((src, fi) => {
+      const free = src.rooms.filter(r => pickRoom_(b, src, grids[fi], today, src.rooms.filter(x => x !== r).map(x => x.eid), null, c.start, c.hours).room);
+      Logger.log('  ' + slotName_(c) + ', ' + src.name + ': ' + (free.map(r => r.name).join(', ') || 'none'));
+    });
   });
   saveJar_(jar);
 }
@@ -117,7 +121,7 @@ function showStatus() {
 // # Default settings. Practice mode is ON until you switch it off in the extension.
 const DEFAULT_SETTINGS = { dryRun: true, notifyEmail: '', bookings: [] };
 // # Bump this when the shape of saved settings changes, so old saved settings get tidied once
-const SETTINGS_SHAPE = 4;
+const SETTINGS_SHAPE = 5;
 
 // # Read the saved settings. Settings saved by an older version are tidied once and saved back,
 // # so the nightly run keeps working right after you paste in a new version.
@@ -146,7 +150,7 @@ function cleanSettings_(s) {
     if (!dates.length && !days.length) throw new Error(name + ': choose days of the week or specific dates');
 
     // # Group booking: friends take back-to-back 2-hour turns, each from their own account
-    let group = null, start = b.start;
+    let group = null, start = b.start, times = [];
     if (b.group && Array.isArray(b.group.members) && b.group.members.length) {
       const g = b.group;
       const members = g.members.map(m => ({ name: String(m.name || '').trim().slice(0, 40), email: String(m.email || '').trim().slice(0, 100) }));
@@ -159,21 +163,49 @@ function cleanSettings_(s) {
       if (Number(g.start.slice(0, 2)) + BOOKING_HOURS * members.length > 24) throw new Error(name + ': the group plan can\'t run past midnight');
       group = { members: members, me: me, blockHours: BOOKING_HOURS, start: g.start };
       start = addHoursHm_(g.start, me * BOOKING_HOURS);
+      times = [start];
     } else {
-      if (!hm.test(start || '')) throw new Error(name + ': start time must look like 20:00');
-      if (Number(start.slice(0, 2)) + BOOKING_HOURS > 24) throw new Error(name + ': 2 hours from ' + niceTime_(start) + ' runs past midnight');
+      // # Your times, in order of preference (older settings had just one "start")
+      times = (Array.isArray(b.times) && b.times.length ? b.times : [b.start]).map(String);
+      times.forEach(t => {
+        if (!hm.test(t)) throw new Error(name + ': each time must look like 20:00');
+        if (Number(t.slice(0, 2)) + BOOKING_HOURS > 24) throw new Error(name + ': 2 hours from ' + niceTime_(t) + ' runs past midnight');
+      });
+      times = times.filter((t, k) => times.indexOf(t) === k).slice(0, MAX_TIMES);
+      start = times[0];
     }
     out.bookings.push({
       id: String(b.id || Utilities.getUuid()),
       enabled: b.enabled !== false,
       label: 'Moffitt study room',
       days: days, dates: dates,
-      start: start, hours: BOOKING_HOURS, group: group,
+      start: start, times: times, hours: BOOKING_HOURS, group: group,
+      // # If no 2-hour slot is free at any of your times, book 1 hour instead (on unless you untick it)
+      allowOneHour: !group && b.allowOneHour !== false,
       maxHoursPerDay: 2
     });
   });
   return out;
 }
+
+// # Everything the search will try, best first:
+// #   1. each of your times as 2 hours, in your order
+// #   2. if allowed, 1 hour: the first hour of each time, then its second hour, in your order
+// # maxHours drops 2-hour choices when only 1 hour is left in the daily limit.
+// # notBefore ('HH:mm', or null) drops choices that start too soon (for a search later in the day).
+function choices_(b, maxHours, notBefore) {
+  const out = [];
+  const add = (start, hours) => {
+    if (hours > maxHours || (notBefore && start < notBefore)) return;
+    if (!out.some(c => c.start === start && c.hours === hours)) out.push({ start: start, hours: hours });
+  };
+  const times = b.times && b.times.length ? b.times : [b.start];
+  times.forEach(t => add(t, b.hours));
+  if (b.allowOneHour) times.forEach(t => { add(t, 1); add(addHoursHm_(t, 1), 1); });
+  return out;
+}
+// # '20:00' for 2 hours -> '8:00 PM to 10:00 PM'
+function slotName_(c) { return niceTime_(c.start) + ' to ' + niceTime_(addHoursHm_(c.start, c.hours)); }
 
 // # The whole group's time window for a date (or null for a solo booking)
 function groupWindow_(b) {
@@ -415,7 +447,8 @@ function isFree_(slot) { return !slot.className; }
 // # Pick the room to book on this page. For a group, prefer a room where the WHOLE group window
 // # is free, so everyone's turn lands in the same room. Every friend's script sees the same grid
 // # at the same release second, so they all pick the same room without talking to each other.
-function pickRoom_(b, src, slots, dateYmd, skipRooms, hintRoom) {
+function pickRoom_(b, src, slots, dateYmd, skipRooms, hintRoom, start, hours) {
+  start = start || b.start; hours = hours || b.hours;
   const free = {};   // # eid -> set of free start times 'HH:mm'
   let opened = false;
   slots.forEach(s => {
@@ -433,15 +466,15 @@ function pickRoom_(b, src, slots, dateYmd, skipRooms, hintRoom) {
   const win = groupWindow_(b);
   // # 1st choice: the room a friend already booked for this group (read from your calendar invites)
   // # 2nd choice: a room where the whole group window is free. 3rd: any room where your turn is free.
-  const pick = (hintRoom && rooms.find(r => r.name === hintRoom && allFree(r.eid, b.start, b.hours))) ||
-    (win && rooms.find(r => allFree(r.eid, win.start, win.hours))) || rooms.find(r => allFree(r.eid, b.start, b.hours));
+  const pick = (hintRoom && rooms.find(r => r.name === hintRoom && allFree(r.eid, start, hours))) ||
+    (win && rooms.find(r => allFree(r.eid, win.start, win.hours))) || rooms.find(r => allFree(r.eid, start, hours));
   if (!pick) return { opened: true, room: null };
-  return { opened: true, room: pick, slot: free[pick.eid][b.start], wholeWindow: !!(win && allFree(pick.eid, win.start, win.hours)) };
+  return { opened: true, room: pick, slot: free[pick.eid][start], wholeWindow: !!(win && allFree(pick.eid, win.start, win.hours)) };
 }
 
 // # Book one slot: add to cart -> submit times -> open booking page -> submit booking.
 // # Returns { status: 'booked' | 'taken' | 'limit' | 'loggedOut' | 'error', ... }
-function bookSlot_(b, src, room, slot, dateYmd, jar) {
+function bookSlot_(b, src, room, slot, dateYmd, jar, hours) {
   const startStr = String(slot.start).slice(0, 16);
   const hdr = ajaxHeaders_(src);
 
@@ -457,7 +490,7 @@ function bookSlot_(b, src, room, slot, dateYmd, jar) {
   if (added.limitIssues) return { status: 'limit', detail: 'LibCal says this is over your limit' };
 
   // # 2. Choose the end time for the length you asked for (LibCal lists the allowed end times)
-  const wantEnd = libcalTime_(dateYmd, addHoursHm_(b.start, b.hours));
+  const wantEnd = libcalTime_(dateYmd, addHoursHm_(startStr.slice(11, 16), hours || b.hours));
   let end = held.end, checksum = held.checksum;
   const i = (held.options || []).indexOf(wantEnd);
   if (held.end !== wantEnd && i >= 0) { end = held.options[i]; checksum = held.optionChecksums[i]; }
@@ -539,7 +572,8 @@ function planner(opts) {
   s.bookings.filter(b => b.enabled).forEach(b => {
     targetDates_(b, today, 1).forEach(date => {
       if (bookedFor_(b.id, date)) return;
-      if (laDate_(date, b.start).getTime() < now + 10 * 60 * 1000) return;   // # too late for this date
+      const latest = choices_(b, 2, null).map(c => c.start).sort().pop();
+      if (laDate_(date, latest).getTime() < now + 10 * 60 * 1000) return;   // # every choice is too soon
       const key = b.id + '|' + date;
       if (scheduled.indexOf(key) >= 0) return;
       const releaseAt = releaseAt_(date);
@@ -618,7 +652,7 @@ function runRelease_(job) {
   // # An alarm left over from an older version, for a date that doesn't open yet: drop it quietly
   if (!job.catchUp && releaseAt_(job.date) - Date.now() > 6 * 60 * 1000) return;
   const dry = s.dryRun || job.forceDryRun;
-  const when = niceTime_(b.start) + ' to ' + niceTime_(addHoursHm_(b.start, b.hours));
+  const when = (b.times || [b.start]).map(t => niceTime_(t)).join(', then ');
   // # Quiet results (no email): a quick search of an already-open day that found nothing, unless
   // # you just clicked Save. Bookings, practice results, misses at midnight, and login problems always email.
   const quiet = (r) => !job.loud && ((job.catchUp && r.status === 'missed') || r.status === 'skipped');
@@ -631,51 +665,72 @@ function runRelease_(job) {
 
   // # 2. Daily limit: never book more hours in a day than the library allows
   const used = getJson_('BOOKED_HOURS', {})[job.date] || 0;
-  if (used + b.hours > b.maxHoursPerDay) return finish({ status: 'skipped', detail: 'Already booked ' + used + 'h that day; the limit is ' + b.maxHoursPerDay + 'h.' });
+  if (used >= b.maxHoursPerDay) return finish({ status: 'skipped', detail: 'Already booked ' + used + 'h that day; the limit is ' + b.maxHoursPerDay + 'h.' });
 
-  // # 3. At midnight: measure LibCal's clock, then wait for the exact moment the 4th floor opens
+  // # 3. What to try, best first. Later in the day, skip times that start within 10 minutes.
+  const soon = job.catchUp && job.date === fmt_(new Date(), 'yyyy-MM-dd') ? fmt_(new Date(Date.now() + 10 * 60 * 1000), 'HH:mm') : null;
+  const choices = choices_(b, b.maxHoursPerDay - used, soon);
+  if (!choices.length) return finish({ status: 'skipped', detail: 'None of your times is still ahead today.' });
+
+  // # 4. At midnight: measure LibCal's clock, then wait for the exact moment the 4th floor opens
   const target = job.catchUp ? Date.now() : job.releaseAt - clockOffsetMs_(MOFFITT_ROOMS[0], jar);
   if (target - Date.now() > 5.5 * 60 * 1000) return finish({ status: 'missed', detail: 'Woke up too early to wait (Apps Script limit).' });
   while (Date.now() < target) Utilities.sleep(Math.min(target - Date.now(), 1000));
 
-  // # 4. Search: 4th floor first. When it's open but no room has your 2 hours free,
-  // #    move on to the 5th floor. At most 10 tries in total, about 300 ms apart.
-  const tries = job.catchUp ? CATCHUP_TRIES : MAX_TRIES;
+  // # 5. Search. For each choice in order (your 1st time, 2nd time, ... then 1-hour choices):
+  // #    any 4th floor room first, then any 5th floor room. The first match gets booked.
+  // #    At most 10 room-list requests in total, about 300 ms apart.
+  let requestsLeft = job.catchUp ? CATCHUP_TRIES : MAX_TRIES;
   const hint = groupRoomHint_(b, job.date);
-  const full = [];        // # floors where every room was taken
-  let floor = 0, skip = [];
+  const skip = MOFFITT_ROOMS.map(() => []);   // # rooms that turned out to be taken, per floor
   let lastDetail = 'The 4th floor had not opened yet.';
-  for (let attempt = 1; attempt <= tries && floor < MOFFITT_ROOMS.length; attempt++) {
-    const src = MOFFITT_ROOMS[floor];
+  for (let round = 1; requestsLeft > 0; round++) {
     const lateMs = Date.now() - target;
-    try {
-      const pick = pickRoom_(b, src, getGrid_(src, job.date, addDaysYmd_(job.date, 1), jar), job.date, skip, hint);
-      if (pick.room) {
-        if (dry) return finish({ status: 'dry run', page: src.name, room: pick.room.name, detail: 'Would have booked ' + pick.room.name + ' (' + src.name + ') ' + when + (full.length ? ' (no room was free on the ' + full.join(' or ') + ')' : '') + (b.group ? (pick.wholeWindow ? '. The whole group plan is free in that room' : '. The whole group plan is NOT free in one room') : '') + ' (try ' + attempt + ', ' + lateMs + ' ms after start). Nothing was booked.' });
-        const r = bookSlot_(b, src, pick.room, pick.slot, job.date, jar);
-        Logger.log('Try ' + attempt + ' (' + lateMs + ' ms after start): ' + src.name + ', ' + pick.room.name + ' -> ' + r.status);
-        if (r.status === 'booked') { saveJar_(jar); return afterBooking_(b, src, pick.room, r, Object.assign(base, { page: src.name })); }
-        if (r.status === 'loggedOut') { checkSession_(jar, src.pagePath); return finish({ status: 'missed', detail: 'Your LibCal login expired at the last moment.' }); }
-        if (r.status === 'limit') return finish({ status: 'missed', detail: r.detail });
-        if (r.status === 'taken') skip.push(pick.room.eid);
-        lastDetail = r.detail || r.status;
-      } else if (pick.opened) {
-        // # This floor is open but has nothing for your 2 hours: go to the next floor
-        full.push(src.name.replace('Moffitt ', ''));
-        floor++; skip = [];
-        lastDetail = 'No 4-person room was free ' + when + ' on the ' + full.join(' or the ') + '.';
-        continue;
-      } else {
-        lastDetail = src.name + ' had not opened yet after ' + attempt + ' tries.';
+    const grids = {};
+    // # Each floor's room list is fetched at most once per round, and only when needed
+    const grid = (fi) => {
+      if (!(fi in grids)) {
+        if (requestsLeft <= 0) throw new Error('Out of tries.');
+        requestsLeft--;
+        grids[fi] = getGrid_(MOFFITT_ROOMS[fi], job.date, addDaysYmd_(job.date, 1), jar);
       }
+      return grids[fi];
+    };
+    try {
+      // # Has the 4th floor opened yet? (Before midnight its list for the day is empty.)
+      if (!pickRoom_(b, MOFFITT_ROOMS[0], grid(0), job.date, [], null).opened) {
+        lastDetail = 'The 4th floor had not opened yet after ' + round + ' tries.';
+        Utilities.sleep(TRY_GAP_MS);
+        continue;
+      }
+      let found = null;
+      for (let ci = 0; ci < choices.length && !found; ci++) {
+        for (let fi = 0; fi < MOFFITT_ROOMS.length && !found; fi++) {
+          const pick = pickRoom_(b, MOFFITT_ROOMS[fi], grid(fi), job.date, skip[fi], hint, choices[ci].start, choices[ci].hours);
+          if (pick.room) found = { choice: choices[ci], rank: ci, fi: fi, pick: pick };
+        }
+      }
+      if (!found) {
+        return finish({ status: 'missed', detail: 'No 4-person room on the 4th or 5th floor was free at any of your times (' +
+          choices.map(slotName_).join('; ') + ').' });
+      }
+      const src = MOFFITT_ROOMS[found.fi], c = found.choice, room = found.pick.room;
+      const why = found.rank === 0 ? '' : ' Your first choice (' + slotName_(choices[0]) + ') was not free.';
+      if (dry) return finish({ status: 'dry run', page: src.name, room: room.name, time: slotName_(c), detail: 'Would have booked ' + room.name + ' (' + src.name + ') ' + slotName_(c) + '.' + why + (b.group ? (found.pick.wholeWindow ? ' The whole group plan is free in that room.' : ' The whole group plan is NOT free in one room.') : '') + ' (round ' + round + ', ' + lateMs + ' ms after start). Nothing was booked.' });
+      const r = bookSlot_(b, src, room, found.pick.slot, job.date, jar, c.hours);
+      Logger.log('Round ' + round + ' (' + lateMs + ' ms after start): ' + src.name + ', ' + room.name + ', ' + slotName_(c) + ' -> ' + r.status);
+      if (r.status === 'booked') { saveJar_(jar); return afterBooking_(b, src, room, r, Object.assign(base, { page: src.name, time: slotName_(c) }), why); }
+      if (r.status === 'loggedOut') { checkSession_(jar, src.pagePath); return finish({ status: 'missed', detail: 'Your LibCal login expired at the last moment.' }); }
+      if (r.status === 'limit') return finish({ status: 'missed', detail: r.detail });
+      if (r.status === 'taken') skip[found.fi].push(room.eid);   // # someone beat us to it: look again
+      lastDetail = r.detail || r.status;
     } catch (err) {
       lastDetail = String(err.message || err);
-      Logger.log('Try ' + attempt + ' failed: ' + lastDetail);
+      Logger.log('Round ' + round + ' failed: ' + lastDetail);
     }
     Utilities.sleep(TRY_GAP_MS);
   }
-  if (floor >= MOFFITT_ROOMS.length) return finish({ status: 'missed', detail: lastDetail });
-  return finish({ status: 'missed', detail: 'Gave up after ' + tries + ' tries. ' + lastDetail });
+  return finish({ status: 'missed', detail: 'Gave up after ' + (job.catchUp ? CATCHUP_TRIES : MAX_TRIES) + ' tries. ' + lastDetail });
 }
 
 
@@ -683,13 +738,13 @@ function runRelease_(job) {
 // # AFTER BOOKING: Calendar event(s), "already booked" list, daily-limit count, result email
 // # ============================================================================
 
-function afterBooking_(b, src, room, r, base) {
+function afterBooking_(b, src, room, r, base, note) {
   const day = r.start.slice(0, 10);
   markBooked_(b.id, day, { room: room.name, page: src.name, start: r.start, end: r.end });
 
   // # Count the hours toward the daily limit (old dates are dropped)
   const hours = getJson_('BOOKED_HOURS', {});
-  hours[day] = (hours[day] || 0) + b.hours;
+  hours[day] = (hours[day] || 0) + Math.round((laDate_(r.end.slice(0, 10), r.end.slice(11, 16)) - laDate_(day, r.start.slice(11, 16))) / 3600000);
   const keep = {};
   Object.keys(hours).filter(d => d >= addDaysYmd_(fmt_(new Date(), 'yyyy-MM-dd'), -2)).forEach(d => keep[d] = hours[d]);
   setJson_('BOOKED_HOURS', keep);
@@ -714,7 +769,7 @@ function afterBooking_(b, src, room, r, base) {
   } catch (e) {
     calNote = ' (Could not add the Calendar event: ' + e.message + ')';
   }
-  return record_(Object.assign(base, { status: 'booked', room: room.name, detail: 'Booked ' + room.name + ' (' + src.name + '), ' + day + ' ' + niceTime_(r.start.slice(11, 16)) + ' to ' + niceTime_(r.end.slice(11, 16)) + '.' + calNote }), false);
+  return record_(Object.assign(base, { status: 'booked', room: room.name, detail: 'Booked ' + room.name + ' (' + src.name + '), ' + day + ' ' + niceTime_(r.start.slice(11, 16)) + ' to ' + niceTime_(r.end.slice(11, 16)) + '.' + (note || '') + calNote }), false);
 }
 
 // # For a group: did a friend already book a room for this date? Their invite is on your calendar,
