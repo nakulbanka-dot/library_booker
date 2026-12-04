@@ -13,7 +13,7 @@ There are two parts, and each person sets up their own copy:
 1. Go to **https://script.google.com** and sign in with your **@berkeley.edu** account.
 2. Click **New project**. Click "Untitled project" at the top and rename it **library_booker**.
 3. Delete the few lines already in the editor (`function myFunction() { }`).
-4. Open **[apps-script/Code.gs](apps-script/Code.gs)** in this repo, click **Raw**, select all (**Cmd+A** on Mac, **Ctrl+A** on Windows), copy, and paste it into the editor.
+4. Open the **Code.gs** file you were sent (double-click it; it opens in TextEdit or any text editor), select all (**Cmd+A** on Mac, **Ctrl+A** on Windows), copy, and paste it into the editor.
 5. Press **Cmd+S** (Mac) or **Ctrl+S** (Windows) to save.
 6. Click the **gear icon (Project Settings)** on the left. Under **Time zone**, choose **(GMT-08:00) Pacific Time - Los Angeles**. Click the **< >** icon on the left to go back to the editor.
 7. In the toolbar, there's a drop-down showing a function name. Choose **setup**, then click **Run**.
@@ -32,7 +32,7 @@ There are two parts, and each person sets up their own copy:
 
 ## Part B: Install the Chrome extension
 
-1. Get the extension folder: either unzip `library-booker-extension.zip`, or download this repo (**Code** > **Download ZIP**), unzip it, and use the `extension` folder inside.
+1. Double-click the **library-booker-extension-0.5.0.zip** you were sent to unzip it. Move the folder it makes somewhere it can stay (for example **Documents**); Chrome loads it from there every time.
 2. In Chrome, go to **chrome://extensions**.
 3. Turn on **Developer mode** (switch at the top right).
 4. Click **Load unpacked** and choose the **extension** folder (the one that contains `manifest.json`).
