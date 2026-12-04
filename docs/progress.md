@@ -167,3 +167,9 @@ One entry per step from `docs/plan.md`. Each says what was built and how to chec
 - **Fix:** `bookSlot_` now sends the update first and uses the checksum from its reply. 1-hour bookings are unchanged.
 - **Checked against real LibCal, logged out (so nothing could be booked):** held an empty 12-2 AM slot on Dec 11. The old request gave `400 Invalid Checksum.`, and the fixed flow gave `200` with a redirect to the login page, which is the step right before booking. The hold was then removed.
 - **Tests:** the fake LibCal now rejects wrong checksums the way the real one does (the old script fails there). 81 pass.
+
+### Dec 4, first group run: different rooms (still 0.5.0)
+
+- **What happened:** after the checksum fix, both bookings went through, but in different rooms: Catherine got Goldeneye 7-9 PM (as the group), Nakul got Egret 5-7 PM.
+- **Why:** Nakul's calendar event was titled just "Study room: Egret", with no "(Nakul's turn)" and no group plan. So his script still had the solo 5 PM schedule: the group invite was copied from the settings page before the group plan was saved to his script. As a solo booking it took the first free 4th-floor room and never looked for Catherine's room. Catherine's side worked as designed.
+- **Fix:** the button is now **Save and copy invite for friends**. It saves (and sends to the script) first, and refuses to copy if saving fails, so the inviter's script always has the same plan as the invite.

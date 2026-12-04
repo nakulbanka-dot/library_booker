@@ -24,7 +24,7 @@ Everyone needs their own copy of Library Booker (their own script and extension)
    - Moffitt closes earlier on Fridays (the last slot starts at 8 PM). For a Friday, start no later than **5 PM** (5 to 7 PM, then 7 to 9 PM).
 5. Pick the days (or **Only on certain dates**).
 6. Make sure **Practice mode** (section 3) is unticked if you want real bookings. Click **Save**.
-7. Click **Copy invite for friends**, then paste it into a text to your friend.
+7. Click **Save and copy invite for friends** (it saves first), then paste it into a text to your friend.
 
 ## Person 2 (joins)
 
@@ -44,5 +44,5 @@ Everyone needs their own copy of Library Booker (their own script and extension)
 ## Rules that keep it working
 
 - **Keep the names exactly as they are in the invite** on both computers. That's how each script recognises the other's booking on the calendar.
-- If person 1 changes the time, they click **Copy invite for friends** again and resend it. Person 2 pastes it and clicks **Join** again; it replaces the old plan. Then **Save**.
+- If person 1 changes the time, they click **Save and copy invite for friends** again and resend it. Person 2 pastes it and clicks **Join** again; it replaces the old plan. Then **Save**.
 - Each person still picks up the key for their own turn at the Moffitt 4th floor desk, within 15 minutes of their turn starting.

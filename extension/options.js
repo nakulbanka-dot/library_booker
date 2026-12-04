@@ -139,8 +139,8 @@ function bookingHtml(b, i) {
       </div></li>`).join('')}</ol>
       ${g.starts.length < MAX_TIMES ? '<button class="small" data-act="gAdd">+ Add a backup start time</button>' : ''}
       <ul class="muted" data-status="schedule" style="margin-top:6px">${scheduleHtml(g)}</ul>
-      <label style="margin-top:8px">Step 3. Save, then send your friends the invite</label>
-      <button class="small" data-act="copyCode">Copy invite for friends</button> <span class="muted" data-status="code"></span>
+      <label style="margin-top:8px">Step 3. Send your friends the invite (this also saves)</label>
+      <button class="small" data-act="copyCode">Save and copy invite for friends</button> <span class="muted" data-status="code"></span>
       <p class="muted">Keep everyone's names spelled the same on every computer: that's how the scripts recognise each other's bookings.</p>
     </div>`;
   return `
@@ -265,6 +265,10 @@ async function onClick(i, e, card) {
     const out = card.querySelector('[data-status=code]');
     const problem = groupProblem(b.group);
     if (problem) { out.className = 'bad'; out.textContent = problem; return; }
+    // # Save first, so your own script has the same group plan your friends get
+    // # (on Dec 4 an invite was sent before saving, and the two scripts booked different rooms)
+    out.className = 'muted'; out.textContent = 'Saving first...';
+    if (!(await save())) { out.className = 'bad'; out.textContent = 'Not copied: saving failed (see the message next to Save). Fix that, then copy again.'; return; }
     // # The invite carries this plan plus who sent it, so a friend in a 2-person group is picked automatically
     const shared = Object.assign(copy(b), { id: undefined, enabled: true, plan: b.plan || b.id });
     shared.from = b.group.me;
@@ -302,7 +306,7 @@ function joinGroup() {
     b.plan = raw.plan || null;
   } catch (e) {
     out.className = 'bad';
-    out.textContent = 'That doesn\'t look like a group invite. Ask your friend to click "Copy invite for friends" again and resend it.';
+    out.textContent = 'That doesn\'t look like a group invite. Ask your friend to click "Save and copy invite for friends" again and resend it.';
     return;
   }
   b.id = crypto.randomUUID();
@@ -379,7 +383,7 @@ async function save() {
   if (bad) {
     st.className = 'bad';
     st.textContent = 'Saved on this computer, but not sent yet. Group plan: ' + bad;
-    return;
+    return false;
   }
   try {
     const reply = await callScript('settings', { settings: settingsForScript() });
@@ -390,9 +394,11 @@ async function save() {
     st.textContent = 'Saved. ' + (reply.dryRun ? 'Practice mode is ON (nothing is really booked). ' : 'LIVE: rooms will really be booked. ') +
       (next ? 'Next search: ' + next.releaseAt + ' for ' + next.date + '. ' : '') +
       'If today still has time left, it searches today within a minute and emails you.';
+    return true;
   } catch (e) {
     st.className = 'bad';
     st.textContent = 'Saved on this computer, but the script said: ' + e.message;
+    return false;
   }
 }
 
