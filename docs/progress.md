@@ -159,3 +159,11 @@ One entry per step from `docs/plan.md`. Each says what was built and how to chec
 - Tests: 78 pass (new: backup plan picked so both turns fit in one room, fallback to own turn, friend's backup plan followed, `searchNow`, `bookedList`). Both friends' settings pages and the popup were checked in Chromium.
 - New guide for the friend: `FRIEND-GUIDE.md`.
 - New editor function `testBackupTimesNow`: a practice search for today with a fixed list of times (9-11 PM, then 8-10 PM, then 1-hour backups), so you can watch the backups work without touching saved settings or practice mode. Tests: 80 pass.
+
+### Fix (Dec 4, still 0.5.0): 2-hour bookings failed with "Invalid Checksum."
+
+- **What happened:** the first live group run (12:00 AM Fri Dec 4) found a room but failed at "Submitting times" with `HTTP 400: Invalid Checksum.` ten times.
+- **Why:** LibCal holds a new slot for 1 hour. To make it 2 hours, LibCal's own page first sends an **update** (`/spaces/availability/booking/add` with `update[id]`, `update[checksum]` = the option's checksum, `update[end]`, and the current `bookings[0][...]`). The reply carries a **new** checksum for the 2-hour hold, and only that one is accepted by `/ajax/space/times`. The script skipped the update and sent the option's checksum straight to `/ajax/space/times`. The Nov 30 recording was a 1-hour booking, so it never showed this step. The practice runs never submit times, so they couldn't catch it.
+- **Fix:** `bookSlot_` now sends the update first and uses the checksum from its reply. 1-hour bookings are unchanged.
+- **Checked against real LibCal, logged out (so nothing could be booked):** held an empty 12-2 AM slot on Dec 11. The old request gave `400 Invalid Checksum.`, and the fixed flow gave `200` with a redirect to the login page, which is the step right before booking. The hold was then removed.
+- **Tests:** the fake LibCal now rejects wrong checksums the way the real one does (the old script fails there). 81 pass.

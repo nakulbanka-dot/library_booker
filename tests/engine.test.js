@@ -61,10 +61,22 @@ function fakeFetch(url, req) {
     });
     return response(200, JSON.stringify({ slots, windowEnd: false }));
   }
+  if (u.pathname === '/spaces/availability/booking/add' && req.payload['update[id]']) {
+    // # Changing the length, like LibCal's page does: only the option's checksum is accepted, and the reply has a NEW checksum
+    const p = req.payload, e = p['update[end]'];
+    scenario.updates = (scenario.updates || 0) + 1;
+    if (p['update[checksum]'] !== 'o' + (Number(e.slice(11, 13)) - Number(p['bookings[0][start]'].slice(11, 13)))) return response(400, 'Invalid Checksum.');
+    return response(200, JSON.stringify({ bookings: [{ id: 1, eid: Number(p['bookings[0][eid]']), seat_id: 0, gid: Number(p['bookings[0][gid]']), lid: 8868, start: p['bookings[0][start]'] + ':00', end: e, checksum: 'held2' }], limitIssues: null }));
+  }
   if (u.pathname === '/spaces/availability/booking/add') {
     const p = req.payload, s = p['add[start]'], h = Number(s.slice(11, 13));
     const t = (n) => s.slice(0, 11) + String(h + n).padStart(2, '0') + ':00:00';
     return response(200, JSON.stringify({ bookings: [{ id: 1, eid: Number(p['add[eid]']), seat_id: 0, gid: Number(p['add[gid]']), lid: 8868, start: s + ':00', end: t(1), checksum: 'held1', options: [t(1), t(2)], optionChecksums: ['o1', 'o2'] }], limitIssues: null }));
+  }
+  if (u.pathname === '/ajax/space/times') {
+    // # Real LibCal: 1 hour needs the first hold's checksum; 2 hours needs the checksum from the update reply
+    const p = req.payload, len = Number(p['bookings[0][end]'].slice(11, 13)) - Number(p['bookings[0][start]'].slice(11, 13));
+    if (p['bookings[0][checksum]'] !== (len === 1 ? 'held1' : 'held2')) return response(400, 'Invalid Checksum.');
   }
   if (u.pathname === '/ajax/space/times') return response(200, JSON.stringify({ redirect: '/spaces/auth?returnUrl=%2Freserve%2Fmoffitt-5' }));
   if (u.pathname === '/ajax/equipment/checkout') return response(200, '"<h1>Booking Confirmed</h1>"');
@@ -175,7 +187,9 @@ reset(); useSettings([solo], { dryRun: false });
 run();
 check('books Egret on the 4th floor', results()[0].status === 'booked' && results()[0].room === 'Egret' && results()[0].page === 'Moffitt 4th floor', results()[0]);
 const times = reqs(/space\/times/)[0];
-check('asked for 2 hours with the option checksum', times && times.payload['bookings[0][end]'] === D + ' 16:00' && times.payload['bookings[0][checksum]'] === 'o2');
+const upd = requests.find(q => /booking\/add/.test(q.url) && q.payload['update[id]']);
+check('made the hold 2 hours first, like LibCal\'s page (update with the option checksum)', upd && upd.payload['update[end]'] === D + ' 16:00:00' && upd.payload['update[checksum]'] === 'o2' && upd.payload['bookings[0][checksum]'] === 'held1', upd && upd.payload);
+check('then sent 2 hours with the NEW checksum from the update (the Dec 4 "Invalid Checksum" fix)', times && times.payload['bookings[0][end]'] === D + ' 16:00' && times.payload['bookings[0][checksum]'] === 'held2', times && times.payload);
 check('checkout sent session as multipart', /name="session"\r\n\r\n987654321/.test(reqs(/checkout/)[0].payload));
 check('calendar event 2-4 PM, 20-min reminder', events.length === 1 && events[0].s.getTime() === G.laDate_(D, '14:00').getTime() && events[0].reminder === 20);
 check('booking email sent', mails.length === 1 && /^\[library_booker\] Booked: Moffitt study room/.test(mails[0].subject), mails.map(m => m.subject));

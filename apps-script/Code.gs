@@ -520,11 +520,31 @@ function bookSlot_(b, src, room, slot, dateYmd, jar, hours) {
   if (addRes.getResponseCode() !== 200 || !held) return { status: 'taken', detail: 'LibCal would not hold the slot (HTTP ' + addRes.getResponseCode() + ': ' + shortText_(addRes) + ')' };
   if (added.limitIssues) return { status: 'limit', detail: 'LibCal says this is over your limit' };
 
-  // # 2. Choose the end time for the length you asked for (LibCal lists the allowed end times)
+  // # 2. Choose the end time for the length you asked for (LibCal holds 1 hour at first and lists
+  // #    the allowed end times). Like LibCal's own page, send an "update" to switch the hold to that
+  // #    end time; LibCal replies with a NEW checksum, which is the one step 3 needs.
+  // #    (Sending the option's checksum straight to step 3 fails with "Invalid Checksum.")
   const wantEnd = libcalTime_(dateYmd, addHoursHm_(startStr.slice(11, 16), hours || b.hours));
   let end = held.end, checksum = held.checksum;
   const i = (held.options || []).indexOf(wantEnd);
-  if (held.end !== wantEnd && i >= 0) { end = held.options[i]; checksum = held.optionChecksums[i]; }
+  if (held.end !== wantEnd && i >= 0) {
+    const upRes = http_(LIBCAL + '/spaces/availability/booking/add', { method: 'post', headers: hdr, form: {
+      'update[id]': String(held.id), 'update[checksum]': String(held.optionChecksums[i]), 'update[end]': String(held.options[i]),
+      'lid': String(src.lid), 'gid': String(src.gid), 'start': dateYmd, 'end': addDaysYmd_(dateYmd, 1),
+      'bookings[0][id]': String(held.id), 'bookings[0][eid]': String(held.eid), 'bookings[0][seat_id]': String(held.seat_id || 0),
+      'bookings[0][gid]': String(held.gid), 'bookings[0][lid]': String(held.lid),
+      'bookings[0][start]': String(held.start).slice(0, 16), 'bookings[0][end]': String(held.end).slice(0, 16),
+      'bookings[0][checksum]': String(held.checksum)
+    } }, jar);
+    let up;
+    try { up = JSON.parse(upRes.getContentText()); } catch (e) { up = null; }
+    const longer = up && up.bookings && up.bookings.find(x => String(x.id) === String(held.id));
+    if (upRes.getResponseCode() !== 200 || !longer || String(longer.end).slice(0, 16) !== wantEnd.slice(0, 16)) {
+      return { status: 'taken', detail: 'LibCal would not make the hold ' + (hours || b.hours) + ' hours long (HTTP ' + upRes.getResponseCode() + ': ' + shortText_(upRes) + ')' };
+    }
+    if (up.limitIssues) return { status: 'limit', detail: 'LibCal says this is over your limit' };
+    end = longer.end; checksum = longer.checksum;
+  }
 
   // # 3. Submit the times
   const timesRes = http_(LIBCAL + '/ajax/space/times', { method: 'post', headers: hdr, form: {
