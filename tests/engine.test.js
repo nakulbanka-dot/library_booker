@@ -110,7 +110,7 @@ const ctx = {
   ContentService: { createTextOutput: t => ({ text: t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } }
 };
 vm.createContext(ctx);
-vm.runInContext(code + '\n;this.__exports = { cleanSettings_, laDate_, fmt_, addDaysYmd_, dayOfWeek_, releaseAt_, planner, runRelease_, doPost, status_, isLoggedIn_, groupRoomHint_, getSettings_, releaseTrigger, setup, testBackupTimesNow, getGrid_, formBody_, MOFFITT_ROOMS };', ctx);
+vm.runInContext(code + '\n;this.__exports = { cleanSettings_, laDate_, fmt_, addDaysYmd_, dayOfWeek_, releaseAt_, planner, runRelease_, doPost, status_, isLoggedIn_, groupRoomHint_, getSettings_, releaseTrigger, setup, testBackupTimesNow, getGrid_, formBody_, MOFFITT_ROOMS, pickRoom_ };', ctx);
 const G = ctx.__exports;
 
 let pass = 0, fail = 0;
@@ -350,6 +350,18 @@ G.getGrid_(G.MOFFITT_ROOMS[0], '2026-12-09', '2026-12-10', {});
 const gr = reqs(/grid/)[0];
 check('grid form is sent as encoded text', /x-www-form-urlencoded/.test(gr.contentType) && gr.payload.start === '2026-12-09' && gr.payload.end === '2026-12-10' && gr.payload.eid === '-1', gr);
 check('form encoding keeps spaces and brackets readable', G.formBody_({ 'add[start]': '2026-12-10 13:00', n: 5 }) === 'add%5Bstart%5D=2026-12-10%2013%3A00&n=5');
+
+// # 0.5.1: the 4th floor is searched from the quiet end: 435 -> 433 -> 431 -> 411 -> 409
+{
+  const fourth = G.MOFFITT_ROOMS[0], day = '2026-12-08', b4 = { start: '13:00', hours: 2, group: null };
+  const grid = (taken) => fourth.rooms.flatMap(r => ['13:00', '14:00'].map(h => ({ start: day + ' ' + h + ':00', itemId: r.eid, checksum: 'c', className: taken.includes(r.eid) ? 's-lc-eq-checkout' : '' })));
+  const pickName = (taken) => (G.pickRoom_(b4, fourth, grid(taken), day, [], null).room || {}).name;
+  check('4th floor order is Warbler 435, Tern 433, Quail 431, Goldeneye 411, Egret 409', fourth.rooms.map(r => r.name).join(',') === 'Warbler,Tern,Quail,Goldeneye,Egret');
+  check('all free: picks Warbler (435)', pickName([]) === 'Warbler');
+  check('435 taken: picks Tern (433)', pickName([62882]) === 'Tern');
+  check('435 and 433 taken: picks Quail (431)', pickName([62882, 62881]) === 'Quail');
+  check('435, 433, 431 taken: falls back to Goldeneye (411)', pickName([62882, 62881, 62880]) === 'Goldeneye');
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

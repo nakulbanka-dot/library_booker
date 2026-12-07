@@ -173,3 +173,10 @@ One entry per step from `docs/plan.md`. Each says what was built and how to chec
 - **What happened:** after the checksum fix, both bookings went through, but in different rooms: Catherine got Goldeneye 7-9 PM (as the group), Nakul got Egret 5-7 PM.
 - **Why:** Nakul's calendar event was titled just "Study room: Egret", with no "(Nakul's turn)" and no group plan. So his script still had the solo 5 PM schedule: the group invite was copied from the settings page before the group plan was saved to his script. As a solo booking it took the first free 4th-floor room and never looked for Catherine's room. Catherine's side worked as designed.
 - **Fix:** the button is now **Save and copy invite for friends**. It saves (and sends to the script) first, and refuses to copy if saving fails, so the inviter's script always has the same plan as the invite.
+
+## Version 0.5.1: quieter 4th floor rooms first
+
+- LibCal's 4th floor page lists each room with its number (checked 2026-12-07): Egret 409, Goldeneye 411, Quail 431, Tern 433, Warbler 435.
+- The 4th floor is now searched in a fixed order from the quiet end of the hall: **Warbler 435, Tern 433, Quail 431**, then Goldeneye 411 and Egret 409 as last backups. The order is written into `MOFFITT_ROOMS` in `Code.gs`. Settings can't change it, so only the script needs updating, not the extension.
+- Tests: 86 pass, including the order (all free gives 435; 435 taken gives 433; 435 and 433 taken gives 431).
+- To update: paste Code.gs 0.5.1 into Apps Script and click Save. Alarms already set will use the new order when they go off.

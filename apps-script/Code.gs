@@ -8,7 +8,7 @@
 
 // # Version number: shown in the extension and in emails. Bump it on every change.
 // # Version number: shown in the extension and in emails. Bump it on every change.
-const VERSION = '0.5.0';
+const VERSION = '0.5.1';
 
 // # Fixed facts about Berkeley's LibCal site
 const LIBCAL = 'https://berkeley.libcal.com';
@@ -22,11 +22,13 @@ const LOGIN_HOSTS = ['shib.berkeley.edu', 'auth.berkeley.edu'];
 // # 1. The 4th floor opens at 12:00 AM on the day itself, so we search it right at midnight.
 // # 2. If no 4th floor room has your 2 hours free, we search the 5th floor straight away
 // #    (the 5th floor opens days earlier, so it's always open by then).
-// # Any free room on a floor is fine; we don't prefer one room over another.
+// # Within a floor, rooms are tried top to bottom. The 4th floor goes from the quiet end of the hall:
+// # Warbler 435, then Tern 433, then Quail 431, and only then Goldeneye 411 and Egret 409.
+// # (Room numbers are from LibCal's 4th floor page, checked 2026-12-07.)
 // # The 8-person rooms (Van Houten 415 and 417) are not on this list, so they are never booked.
 const MOFFITT_ROOMS = [
   { name: 'Moffitt 4th floor', pagePath: '/reserve/moffitt-4', lid: 8868, gid: 16363,
-    rooms: [['Egret', 62878], ['Goldeneye', 62879], ['Quail', 62880], ['Tern', 62881], ['Warbler', 62882]].map(x => ({ eid: x[1], name: x[0] })) },
+    rooms: [['Warbler', 62882], ['Tern', 62881], ['Quail', 62880], ['Goldeneye', 62879], ['Egret', 62878]].map(x => ({ eid: x[1], name: x[0] })) },
   { name: 'Moffitt 5th floor', pagePath: '/reserve/moffitt-5', lid: 8868, gid: 16366,
     rooms: [['Hemlock', 62886], ['Ironwood', 62887], ['Juniper', 62888], ['Laurel', 62889], ['Mesquite', 62890], ['Palm', 62891], ['Redwood', 62892], ['Tamarack', 62893]].map(x => ({ eid: x[1], name: x[0] })) }
 ];
