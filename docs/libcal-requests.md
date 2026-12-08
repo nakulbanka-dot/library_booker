@@ -34,7 +34,7 @@ Times are in Pacific time (`springSpace.timezone = 'America/Los_Angeles'`). Slot
    `GET https://berkeley.libcal.com/spaces/auth?returnUrl=/reserve/moffitt-pcs`
    - **Logged out:** LibCal redirects to `libauth.com`, then CalNet, then Duo. That's the human step.
    - **Logged in:** LibCal returns the booking page. It shows your name and email (no fields to fill in) and holds the slot for about 5 minutes. The page contains the cart number as `springyPage.sessionId`.
-   This makes a reliable **"am I logged in?" check**: request this page without following redirects. A redirect to `libauth.com` means logged out.
+   **Only with a slot in the cart.** With an empty cart this page answers `400 Invalid ID.` whether you're logged in or not (checked 2026-12-08), so it can't be used as a login check on its own. Version 0.5.2's login check puts one early-morning slot a week out in the cart (steps 2 and 3), opens this page, and looks for the redirect to `libauth.com`. It never sends step 5, and when logged in it empties the cart with `POST /ajax/space/session/end` (field `session`), which is what LibCal's own page sends when you leave it.
 
 5. **Submit the booking.**
    `POST https://berkeley.libcal.com/ajax/equipment/checkout` (sent as `multipart/form-data`)

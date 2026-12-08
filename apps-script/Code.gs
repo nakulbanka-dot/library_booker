@@ -8,7 +8,7 @@
 
 // # Version number: shown in the extension and in emails. Bump it on every change.
 // # Version number: shown in the extension and in emails. Bump it on every change.
-const VERSION = '0.5.1';
+const VERSION = '0.5.2';
 
 // # Fixed facts about Berkeley's LibCal site
 const LIBCAL = 'https://berkeley.libcal.com';
@@ -71,9 +71,11 @@ function setup() {
 function testLogin() {
   const jar = getJar_();
   if (!Object.keys(jar).length) { Logger.log('No LibCal login saved yet. Log into LibCal in Chrome with the extension installed.'); return; }
-  const ok = isLoggedIn_(jar, MOFFITT_ROOMS[0].pagePath);
+  const ok = checkSession_(jar);
   saveJar_(jar);
-  Logger.log(ok ? 'LOGGED IN: the saved login works from Google\'s servers.' : 'LOGGED OUT: log into LibCal in Chrome again.');
+  Logger.log(ok === true ? 'LOGGED IN: the saved login works from Google\'s servers.'
+    : ok === false ? 'LOGGED OUT: log into berkeley.libcal.com in Chrome again (the extension sends the new login).'
+    : 'Could not tell right now (see the line above). Try again in a few minutes.');
 }
 
 // # Lists which 4-person rooms have your 2 hours free today, on each floor.
@@ -446,9 +448,58 @@ function ajaxHeaders_(src) {
 }
 
 // # Am I logged in? Open LibCal's booking page. If it sends us toward CalNet, the answer is no.
-function isLoggedIn_(jar, pagePath) {
-  const url = LIBCAL + '/spaces/auth?returnUrl=' + encodeURIComponent(pagePath || '/reserve/moffitt-5');
-  return !follow_(url, jar).loggedOut;
+// # LibCal only looks at your login once a slot is in its booking cart. With an empty cart, the
+// # booking page just answers "400 Invalid ID." whether you're logged in or not (checked 2026-12-08),
+// # which is why versions before 0.5.2 always said "Working". So this check does what a person does:
+// # put one unpopular slot in the cart (early morning on the 5th floor, a week out), open the booking
+// # page, and see whether LibCal sends us to the login service. The final "submit booking" request is
+// # never sent, so nothing is booked, and when logged in the cart is emptied again straight away.
+// # Returns true (logged in) or false (logged out). Throws if it can't tell.
+function isLoggedIn_(jar) {
+  const src = MOFFITT_ROOMS.find(x => x.gid === 16366) || MOFFITT_ROOMS[0];
+  const hdr = ajaxHeaders_(src);
+  const today = fmt_(new Date(), 'yyyy-MM-dd');
+  // # 1. Find a free slot nobody is likely to want: the earliest one from 7 AM, as far ahead as is open
+  let slot = null, date = null;
+  for (let k = 7; k >= 1 && !slot; k--) {
+    const d = addDaysYmd_(today, k);
+    const free = getGrid_(src, d, addDaysYmd_(d, 1), jar)
+      .filter(x => isFree_(x) && String(x.start).slice(0, 10) === d && src.rooms.some(r => String(r.eid) === String(x.itemId)))
+      .sort((a, b) => ((String(a.start).slice(11, 13) < '07') - (String(b.start).slice(11, 13) < '07')) || (a.start < b.start ? -1 : 1));
+    if (free.length) { slot = free[0]; date = d; }
+  }
+  if (!slot) throw new Error('no free slot to test the login with');
+  // # 2. Put it in the cart (no login needed for this step)
+  const addRes = http_(LIBCAL + '/spaces/availability/booking/add', { method: 'post', headers: hdr, form: {
+    'add[eid]': String(slot.itemId), 'add[gid]': String(src.gid), 'add[lid]': String(src.lid), 'add[start]': String(slot.start).slice(0, 16), 'add[checksum]': String(slot.checksum),
+    'lid': String(src.lid), 'gid': String(src.gid), 'start': date, 'end': addDaysYmd_(date, 1)
+  } }, jar);
+  let added;
+  try { added = JSON.parse(addRes.getContentText()); } catch (e) { added = null; }
+  const held = added && added.bookings && added.bookings[0];
+  if (addRes.getResponseCode() !== 200 || !held) throw new Error('LibCal would not hold a test slot (HTTP ' + addRes.getResponseCode() + ': ' + shortText_(addRes) + ')');
+  // # 3. Submit the times. LibCal replies with the booking page's address.
+  const timesRes = http_(LIBCAL + '/ajax/space/times', { method: 'post', headers: hdr, form: {
+    'patron': '', 'patronHash': '', 'returnUrl': src.pagePath,
+    'bookings[0][id]': String(held.id), 'bookings[0][eid]': String(held.eid), 'bookings[0][seat_id]': String(held.seat_id || 0),
+    'bookings[0][gid]': String(held.gid), 'bookings[0][lid]': String(held.lid),
+    'bookings[0][start]': String(held.start).slice(0, 16), 'bookings[0][end]': String(held.end).slice(0, 16),
+    'bookings[0][checksum]': String(held.checksum), 'method': '11'
+  } }, jar);
+  let times;
+  try { times = JSON.parse(timesRes.getContentText()); } catch (e) { times = {}; }
+  if (timesRes.getResponseCode() !== 200 || !times.redirect) throw new Error('LibCal did not open a test booking (HTTP ' + timesRes.getResponseCode() + ': ' + shortText_(timesRes) + ')');
+  // # 4. Open the booking page. Logged out: LibCal sends us to libauth.com and on to CalNet (we stop
+  // #    before CalNet). Logged in: we get the booking page, with its booking-session number.
+  const page = follow_(resolveUrl_(LIBCAL + '/', times.redirect), jar);
+  if (page.loggedOut) return false;
+  if (hostKey_(String(page.url).split('/')[2]) === 'libauth.com') return false;   // # libauth asked for a login itself
+  const m = page.res.getContentText().match(/sessionId:\s*(\d+)/);
+  if (!m) throw new Error('The test booking page looked unexpected (HTTP ' + page.res.getResponseCode() + ': ' + shortText_(page.res) + ')');
+  // # 5. Logged in. Empty the cart, the same way LibCal's own page does when you leave it.
+  try { http_(LIBCAL + '/ajax/space/session/end', { method: 'post', headers: hdr, form: { session: m[1] } }, jar); }
+  catch (e) { Logger.log('Could not empty the test cart (it empties itself in a few minutes): ' + e.message); }
+  return true;
 }
 
 // # Ask LibCal for the slot grid of one booking page between two dates.
@@ -713,8 +764,11 @@ function runRelease_(job) {
   const base = { booking: 'Moffitt study room', page: '', date: job.date, time: when, dryRun: dry };
   const finish = (r) => { saveJar_(jar); return record_(Object.assign(base, r), quiet(r)); };
 
-  // # 1. Is the login still good? If not, don't try (checkSession_ emails you)
-  if (!checkSession_(jar, MOFFITT_ROOMS[0].pagePath)) return finish({ status: 'missed', detail: 'Your LibCal login had expired.' });
+  // # 1. Is the login still good? In practice mode, check now (nothing else would notice).
+  // #    For real bookings there's no separate check: the booking itself shows whether LibCal accepts
+  // #    the login (step 4 below), and an extra test slot in the cart right before midnight could
+  // #    get in the way of the real one.
+  if (dry && checkSession_(jar, { reuseMin: 30 }) === false) return finish({ status: 'missed', detail: 'Your LibCal login had expired. Log into berkeley.libcal.com in Chrome.' });
 
   // # 2. Daily limit: never book more hours in a day than the library allows
   const used = getJson_('BOOKED_HOURS', {})[job.date] || 0;
@@ -783,7 +837,7 @@ function runRelease_(job) {
       const r = bookSlot_(b, src, room, found.pick.slot, job.date, jar, c.hours);
       Logger.log('Round ' + round + ' (' + lateMs + ' ms after start): ' + src.name + ', ' + room.name + ', ' + slotName_(c) + ' -> ' + r.status);
       if (r.status === 'booked') { saveJar_(jar); return afterBooking_(bb, src, room, r, Object.assign(base, { page: src.name, time: slotName_(c) }), why); }
-      if (r.status === 'loggedOut') { checkSession_(jar, src.pagePath); return finish({ status: 'missed', detail: 'Your LibCal login expired at the last moment.' }); }
+      if (r.status === 'loggedOut') { recordLogin_(false); return finish({ status: 'missed', detail: 'Your LibCal login expired at the last moment.' }); }
       if (r.status === 'limit') return finish({ status: 'missed', detail: r.detail });
       if (r.status === 'taken') skip[found.fi].push(room.eid);   // # someone beat us to it: look again
       lastDetail = r.detail || r.status;
@@ -898,18 +952,34 @@ function sendMail_(subject, body) {
 // # ============================================================================
 
 // # Is the saved login still good? Emails you once if not, and once more after 4 hours.
-function checkSession_(jar, pagePath) {
+// # Returns true, false, or null when it couldn't tell (that never counts as "expired").
+// # opt.reuseMin: reuse a check made in the last N minutes instead of testing again.
+function checkSession_(jar, opt) {
+  opt = opt || {};
+  const st = getJson_('SESSION', {});
+  if (opt.reuseMin && st.method === 'cart' && typeof st.loggedIn === 'boolean' && Date.now() - (st.lastCheck || 0) < opt.reuseMin * 60000) {
+    return recordLogin_(st.loggedIn);
+  }
+  if (!Object.keys(jar).length || !Object.keys(jar['berkeley.libcal.com'] || {}).length) {
+    return recordLogin_(false, 'No LibCal login has reached your script yet. ');
+  }
   let ok;
-  try { ok = isLoggedIn_(jar, pagePath); }
-  catch (e) { Logger.log('Login check failed (network?): ' + e.message); return true; }  // # unsure is not "expired"
+  try { ok = isLoggedIn_(jar); }
+  catch (e) { Logger.log('Login check could not tell: ' + e.message); return null; }
+  return recordLogin_(ok);
+}
+
+// # Save the login state. Logged out: email you once, then one reminder after 4 hours.
+function recordLogin_(ok, why) {
   const st = getJson_('SESSION', {});
   st.lastCheck = Date.now();
   st.loggedIn = ok;
+  st.method = 'cart';   // # checked the 0.5.2 way (older "Working" results weren't real checks)
   if (ok) {
     st.expiredSince = null; st.emailedAt = null; st.reminded = false;
   } else {
     if (!st.expiredSince) st.expiredSince = Date.now();
-    const msg = 'Your saved LibCal login has expired, so no rooms can be booked.\n\nTo fix it: open berkeley.libcal.com in your browser (with the library_booker extension installed) and log in with CalNet and Duo. The extension sends the new login to your script automatically.';
+    const msg = (why || '') + 'Your saved LibCal login has expired, so no rooms can be booked.\n\nTo fix it: open berkeley.libcal.com in your browser (with the library_booker extension installed) and log in with CalNet and Duo. The extension sends the new login to your script automatically.';
     if (!st.emailedAt) { sendMail_('Log into LibCal', msg); st.emailedAt = Date.now(); }
     else if (!st.reminded && Date.now() - st.emailedAt > REMINDER_AFTER_H * 3600 * 1000) { sendMail_('Reminder: log into LibCal', msg); st.reminded = true; }
   }
@@ -921,8 +991,7 @@ function checkSession_(jar, pagePath) {
 function dailySessionCheck() {
   if (!getSettings_().bookings.some(b => b.enabled)) return;   // # nothing to book, nothing to check
   const jar = getJar_();
-  if (!Object.keys(jar).length) return;
-  checkSession_(jar, MOFFITT_ROOMS[0].pagePath);
+  checkSession_(jar);   // # no login saved at all also emails you, instead of staying silent
   saveJar_(jar);
 }
 
@@ -999,10 +1068,11 @@ function receiveSession_(cookies) {
     Object.keys(src).slice(0, 50).forEach(k => { jar[h][k] = String(src[k]).slice(0, 4096); });
   });
   saveJar_(jar);
-  // # If the login was marked expired, check right away so the popup can say "fixed"
+  // # Check the new login right away, so the popup says "Working" or "Expired" for real. Skipped if it
+  // # was checked and fine in the last 30 minutes (LibCal changes cookies often while you use the site).
   const st = getJson_('SESSION', {});
-  if (st.loggedIn !== true) {
-    checkSession_(jar, MOFFITT_ROOMS[0].pagePath);
+  if (!(st.method === 'cart' && st.loggedIn === true && Date.now() - (st.lastCheck || 0) < 30 * 60000)) {
+    checkSession_(jar);
     saveJar_(jar);
   }
   return Object.assign({ received: true }, status_());
@@ -1015,7 +1085,7 @@ function status_() {
   return {
     ok: true, version: VERSION, timezone: Session.getScriptTimeZone(),
     dryRun: s.dryRun, bookings: s.bookings.length,
-    loggedIn: st.loggedIn === undefined ? null : st.loggedIn,
+    loggedIn: st.method === 'cart' && typeof st.loggedIn === 'boolean' ? st.loggedIn : null,   // # older checks weren't real
     lastCheck: when(st.lastCheck), expiredSince: when(st.expiredSince),
     upcoming: Object.keys(jobs).map(k => jobs[k]).filter(j => !j.catchUp).sort((a, b) => a.releaseAt - b.releaseAt)
       .map(j => {

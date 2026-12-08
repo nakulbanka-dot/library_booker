@@ -40,6 +40,8 @@ function fakeFetch(url, req) {
   requests.push({ url, method: req.method, payload: req.payload, cookie: req.headers.Cookie, contentType: req.contentType });
   const u = new URL(url);
   if (u.host === 'berkeley.libcal.com' && u.pathname === '/spaces/auth') {
+    // # Real LibCal (checked 2026-12-08): with nothing in the cart, this page says "Invalid ID." either way
+    if (!scenario.cart) return response(400, 'Invalid ID.');
     if (!scenario.loggedIn) return response(302, '', { Location: 'https://libauth.com/linker?app=x' });
     return response(200, '<script>var springyPage = { sessionId: 987654321, returnUrl: "/reserve/moffitt-5" };</script>', { 'Set-Cookie': ['lc_session=rotated; path=/; secure'] });
   }
@@ -78,6 +80,8 @@ function fakeFetch(url, req) {
     const p = req.payload, len = Number(p['bookings[0][end]'].slice(11, 13)) - Number(p['bookings[0][start]'].slice(11, 13));
     if (p['bookings[0][checksum]'] !== (len === 1 ? 'held1' : 'held2')) return response(400, 'Invalid Checksum.');
   }
+  if (u.pathname === '/ajax/space/session/end') { scenario.cart = false; return response(200, '{}'); }
+  if (u.pathname === '/ajax/space/times') scenario.cart = true;
   if (u.pathname === '/ajax/space/times') return response(200, JSON.stringify({ redirect: '/spaces/auth?returnUrl=%2Freserve%2Fmoffitt-5' }));
   if (u.pathname === '/ajax/equipment/checkout') return response(200, '"<h1>Booking Confirmed</h1>"');
   if (u.pathname.startsWith('/reserve/')) return response(200, '<html>', { Date: new Date().toUTCString() });
@@ -110,7 +114,7 @@ const ctx = {
   ContentService: { createTextOutput: t => ({ text: t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } }
 };
 vm.createContext(ctx);
-vm.runInContext(code + '\n;this.__exports = { cleanSettings_, laDate_, fmt_, addDaysYmd_, dayOfWeek_, releaseAt_, planner, runRelease_, doPost, status_, isLoggedIn_, groupRoomHint_, getSettings_, releaseTrigger, setup, testBackupTimesNow, getGrid_, formBody_, MOFFITT_ROOMS, pickRoom_ };', ctx);
+vm.runInContext(code + '\n;this.__exports = { cleanSettings_, laDate_, fmt_, addDaysYmd_, dayOfWeek_, releaseAt_, planner, runRelease_, doPost, status_, isLoggedIn_, groupRoomHint_, getSettings_, releaseTrigger, setup, testBackupTimesNow, getGrid_, formBody_, MOFFITT_ROOMS, pickRoom_, dailySessionCheck };', ctx);
 const G = ctx.__exports;
 
 let pass = 0, fail = 0;
@@ -180,8 +184,9 @@ check('exactly one reminder after 4h', mails.filter(m => /Reminder: log into/.te
 // # ---- 4th floor first ---------------------------------------------------------------
 reset(); useSettings([solo]);
 run();
-check('practice run picks the 4th floor (Egret), books nothing', results()[0].status === 'dry run' && results()[0].room === 'Egret' && !reqs(/booking\/add|checkout/).length, results()[0]);
-check('the 5th floor is not searched when the 4th floor has a room', !reqs(/grid/).some(q => q.payload.gid === '16366'));
+check('practice run picks the 4th floor (Egret), books nothing', results()[0].status === 'dry run' && results()[0].room === 'Egret' && !reqs(/checkout/).length && !reqs(/booking\/add/).some(q => String(q.payload['add[start]']).startsWith(D)), results()[0]);
+check('the 5th floor is not searched when the 4th floor has a room', !reqs(/grid/).some(q => q.payload.gid === '16366' && q.payload.start === D));
+check('practice run checked the login (and emptied the test cart)', reqs(/session\/end/).length === 1);
 
 reset(); useSettings([solo], { dryRun: false });
 run();
@@ -313,7 +318,7 @@ if (Number(G.fmt_(new Date(), 'HH')) < 19) {   // # 8 PM must still be ahead tod
 reset(); useSettings([group], { dryRun: false });
 scenario.taken = { '62878@21:00': true, '62878@22:00': true, '62878@21:00': true, '62886@20:00': true, '62886@21:00': true, '62886@22:00': true, '62887@20:00': true, '62887@21:00': true, '62887@22:00': true };
 const tb = G.testBackupTimesNow();
-check('backup-times test: falls back to 1 hour (8-9 PM, Egret) and books nothing', tb && tb.status === 'dry run' && tb.room === 'Egret' && tb.time === '8:00 PM to 9:00 PM' && !reqs(/booking\/add/).length && /first choice/.test(tb.detail), tb);
+check('backup-times test: falls back to 1 hour (8-9 PM, Egret) and books nothing', tb && tb.status === 'dry run' && tb.room === 'Egret' && tb.time === '8:00 PM to 9:00 PM' && !reqs(/checkout/).length && !reqs(/booking\/add/).some(q => String(q.payload['add[start]']).startsWith(D)) && /first choice/.test(tb.detail), tb);
 check('backup-times test leaves saved settings alone', JSON.parse(store.SETTINGS).bookings[0].id === 'grp');
 }
 
@@ -362,6 +367,26 @@ check('form encoding keeps spaces and brackets readable', G.formBody_({ 'add[sta
   check('435 and 433 taken: picks Quail (431)', pickName([62882, 62881]) === 'Quail');
   check('435, 433, 431 taken: falls back to Goldeneye (411)', pickName([62882, 62881, 62880]) === 'Goldeneye');
 }
+
+// # 0.5.2: a real login check (LibCal only looks at the login once a slot is in the cart)
+reset(); useSettings([solo]);
+check('login check: logged in -> true', G.isLoggedIn_({ 'berkeley.libcal.com': { lc_session: 'ok' } }) === true);
+check('login check never books anything', !reqs(/checkout/).length);
+check('login check empties the cart afterwards', reqs(/session\/end/).length === 1 && reqs(/session\/end/)[0].payload.session === '987654321');
+check('login check uses an early slot a week out, not prime time', (reqs(/booking\/add/)[0] || { payload: {} }).payload['add[start]'] === G.addDaysYmd_(G.fmt_(new Date(), 'yyyy-MM-dd'), 7) + ' 07:00', reqs(/booking\/add/)[0]);
+reset(); useSettings([solo]); scenario.loggedIn = false;
+check('login check: logged out -> false (the old check said true here)', G.isLoggedIn_({ 'berkeley.libcal.com': { lc_session: 'old' } }) === false);
+check('login check never contacts CalNet', requests.every(q => !/shib\.berkeley|auth\.berkeley/.test(q.url)));
+reset(); useSettings([solo]); delete store.COOKIES;
+G.dailySessionCheck();
+check('8 PM check with no login ever sent -> "Log into LibCal" email', mails.filter(m => /Log into LibCal/.test(m.subject)).length === 1 && /No LibCal login has reached/.test(mails[0].body), mails);
+reset(); useSettings([solo], { dryRun: false }); scenario.loggedIn = false;
+run();
+check('live run, logged out -> missed, and one "log in" email', results()[0].status === 'missed' && /login/i.test(results()[0].detail) && mails.filter(m => /Log into LibCal/.test(m.subject)).length === 1, [results()[0], mails.map(m => m.subject)]);
+check('live run does not put a test slot in the cart first', reqs(/booking\/add/).length >= 1 && reqs(/session\/end/).length === 0);
+reset(); useSettings([solo]);
+store.SESSION = JSON.stringify({ loggedIn: true, lastCheck: Date.now() });   // # a result from the old, broken check
+check('old "Working" results show as not checked', G.status_().loggedIn === null);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

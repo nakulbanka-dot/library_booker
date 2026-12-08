@@ -180,3 +180,14 @@ One entry per step from `docs/plan.md`. Each says what was built and how to chec
 - The 4th floor is now searched in a fixed order from the quiet end of the hall: **Warbler 435, Tern 433, Quail 431**, then Goldeneye 411 and Egret 409 as last backups. The order is written into `MOFFITT_ROOMS` in `Code.gs`. Settings can't change it, so only the script needs updating, not the extension.
 - Tests: 86 pass, including the order (all free gives 435; 435 taken gives 433; 435 and 433 taken gives 431).
 - To update: paste Code.gs 0.5.1 into Apps Script and click Save. Alarms already set will use the new order when they go off.
+
+## Version 0.5.2: a login check that actually checks
+
+- **The bug:** the login check opened LibCal's booking page (`/spaces/auth`) with an empty cart. LibCal now answers that with `400 Invalid ID.` whether you're logged in or not, and the check treated "not sent to the login page" as "logged in". So every laptop showed **LibCal login: Working**, even with no login at all, and nobody got a "Log into LibCal" email. A friend whose login had expired found out only when the midnight booking failed.
+- Checked against berkeley.libcal.com on 2026-12-08: empty cart gives 400 "Invalid ID."; with a slot in the cart and no login, the page redirects to `libauth.com` (then CalNet).
+- **The fix:** the check now does what a person does. It puts one early-morning 5th floor slot a week out in the cart, opens the booking page, and sees whether LibCal asks for a login. It never sends the final booking request. When logged in it empties the cart straight away; when logged out the held slot is released by LibCal within minutes.
+- **When it runs:** when the extension sends a new login (at most every 30 minutes while things are fine), at 8 PM, when you run `testLogin`, and before a practice-mode release. Real midnight bookings skip the extra check, because the booking itself shows whether the login works, and a "Log into LibCal" email now goes out if it doesn't.
+- **No login ever sent:** the 8 PM check used to do nothing. It now emails "Log into LibCal" ("No LibCal login has reached your script yet").
+- **Old results:** a "Working" saved by an older version shows as "Not checked yet" until the new check runs.
+- Tests: 97 pass. The fake LibCal now answers "Invalid ID." for an empty cart, like the real one.
+- **To update (each person):** paste Code.gs 0.5.2 into Apps Script and Save, run `testLogin`, then click the extension icon and **Sync login now**. The extension itself doesn't change.
